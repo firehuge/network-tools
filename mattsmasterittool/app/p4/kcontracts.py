@@ -833,6 +833,8 @@ def migrate():
         ensure_nist800204c_devsecops_cicd_audits_table()
         ensure_iso29134_privacy_impact_pia_audits_table()
         ensure_nist8441_hybrid_satellite_hsn_audits_table()
+        ensure_nist800175a_crypto_strength_audits_table()
+        ensure_iso29151_pii_controls_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -129669,5 +129671,977 @@ def api_kcontracts_nist8441_hybrid_satellite_hsn_audits(request: Request):
             render_v4990_nist8441_hybrid_satellite_hsn_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist8441-hybrid-satellite-hsn-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v50.10 GovCon / Enterprise NIST SP 800-175A Cryptographic Standards & Security-Strength Governance Auditor ----------------
+NIST800175A_CRYPTO_STRENGTH_TABLE = "k_govcon_nist800175a_crypto_strength_audits"
+
+
+NIST800175A_CRYPTO_STRENGTH_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800175a_crypto_strength_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    min_128bit_security_strength_enforced INTEGER DEFAULT 1,
+    legacy_sha1_3des_rsa1024_retired INTEGER DEFAULT 1,
+    fips_140_3_approved_mode_verified INTEGER DEFAULT 1,
+    key_length_lifetime_policy_matched INTEGER DEFAULT 1,
+    approved_hash_mac_modes_audited INTEGER DEFAULT 1,
+    crypto_agility_inventory_maintained INTEGER DEFAULT 1,
+    drbg_entropy_source_certified INTEGER DEFAULT 1,
+    annual_algorithm_transition_reviewed INTEGER DEFAULT 1,
+    crypto_module_count REAL NOT NULL DEFAULT 0,
+    algorithm_profile_count REAL NOT NULL DEFAULT 0,
+    last_crypto_strength_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800175a_crypto_strength_audits_org_key
+    ON k_govcon_nist800175a_crypto_strength_audits (org_id, audit_key);
+"""
+
+
+NIST800175A_CRYPTO_STRENGTH_SYSTEM_TYPES = (
+    "federal_civilian_crypto_strength", "defense_mission_crypto_strength",
+    "enterprise_corporate_crypto_strength", "healthcare_clinical_crypto_strength",
+    "contractor_shared_service_crypto_strength",
+)
+
+
+NIST800175A_CRYPTO_STRENGTH_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800175A_CRYPTO_STRENGTH_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800175A_CRYPTO_STRENGTH_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800175A_CRYPTO_STRENGTH_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800175A_CRYPTO_STRENGTH_CONTROLS = (
+    ("CSG-R01", "All Federal Data-in-Transit and Data-at-Rest Cipher Suites Meet at Least 128-Bit Effective Security Strength",
+     "NIST-800-175A-S2"),
+    ("CSG-R02", "SHA-1 Signatures, 3DES, RC4 and RSA-1024 Keys Fully Retired From Production Endpoints and Archives",
+     "NIST-800-131A-R2"),
+    ("CSG-R03", "Cryptographic Modules Operate in FIPS 140-3 Approved Mode With Active CMVP Certificate Tracking",
+     "FIPS-140-3"),
+    ("CSG-R04", "Asymmetric Key Sizes and Symmetric Cryptoperiods Match Data Sensitivity and Long-Term Protection Horizons",
+     "NIST-800-57-P1"),
+    ("CSG-R05", "Only NIST-Approved SHA-2/SHA-3 Hashes, HMAC and AEAD Cipher Modes Such as AES-GCM Are Permitted",
+     "NIST-800-175A-S3"),
+    ("CSG-R06", "Enterprise Cryptographic Inventory Catalogs Every Algorithm, Library, Key Length and Owner for Rapid Rotation",
+     "NIST-800-175A-S4"),
+    ("CSG-R07", "Deterministic Random Bit Sources Use NIST SP 800-90A/B/C Compliant Entropy With Health-Test Logging",
+     "NIST-800-90A"),
+    ("CSG-R08", "Annual Cryptographic Transition Reviews Track NIST Deprecation Schedules and PQC Readiness Milestones",
+     "NIST-800-53-SC-13"),
+    ("CSG-R09", "Quarterly NIST SP 800-175A Cryptographic Standards and Security-Strength Governance Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-175A-S2"),
+)
+
+
+NIST800175A_CRYPTO_STRENGTH_CLAUSE_REFS = [
+    "NIST-800-175A-S2",
+    "NIST-800-175A-S3",
+    "NIST-800-175A-S4",
+    "NIST-800-131A-R2",
+    "FIPS-140-3",
+    "NIST-800-90A",
+    "NIST-800-57-P1",
+    "NIST-800-53-SC-13",
+]
+
+
+def ensure_nist800175a_crypto_strength_audits_table() -> None:
+    """Create k_govcon_nist800175a_crypto_strength_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800175A_CRYPTO_STRENGTH_SCHEMA)
+    except Exception:
+        pass
+
+
+def _csg5010_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Crypto-Strength, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _csg5010_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _csg5010_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, min_128bit_security_strength_enforced, legacy_sha1_3des_rsa1024_retired, fips_140_3_approved_mode_verified, "
+        "key_length_lifetime_policy_matched, approved_hash_mac_modes_audited, crypto_agility_inventory_maintained, "
+        "drbg_entropy_source_certified, annual_algorithm_transition_reviewed, crypto_module_count, algorithm_profile_count, "
+        "last_crypto_strength_review_date, notes, updated_at "
+        "FROM k_govcon_nist800175a_crypto_strength_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _csg5010_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5010_nist800175a_crypto_strength_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-175A cryptographic standards and
+    security-strength governance posture across federal civilian crypto strength, defense mission crypto strength, enterprise
+    corporate crypto strength, healthcare clinical crypto strength and contractor shared service crypto strength system
+    types for NIST SP 800-175A, NIST SP 800-131A Rev. 2, FIPS 140-3, NIST SP 800-90A, NIST SP 800-57 Part 1 and NIST SP 800-53 SC-13 (public framework IDs and
+    clause references only):
+    CSG-R01 all federal data-in-transit and data-at-rest cipher suites meet at least 128-bit effective security strength per NIST SP 800-175A (NIST-800-175A-S2);
+    CSG-R02 SHA-1 signatures, 3DES, RC4 and RSA-1024 keys are fully retired from production endpoints and archives (NIST-800-131A-R2);
+    CSG-R03 cryptographic modules operate in FIPS 140-3 approved mode with active CMVP certificate tracking (FIPS-140-3);
+    CSG-R04 asymmetric key sizes and symmetric cryptoperiods match data sensitivity and long-term protection horizons (NIST-800-57-P1);
+    CSG-R05 only NIST-approved SHA-2/SHA-3 hashes, HMAC and AEAD cipher modes such as AES-GCM are permitted (NIST-800-175A-S3);
+    CSG-R06 enterprise cryptographic inventory catalogs every algorithm, library, key length and owner for rapid rotation (NIST-800-175A-S4);
+    CSG-R07 deterministic random bit sources use NIST SP 800-90A/B/C compliant entropy with health-test logging (NIST-800-90A);
+    CSG-R08 annual cryptographic transition reviews track NIST deprecation schedules and PQC readiness milestones (NIST-800-53-SC-13);
+    CSG-R09 quarterly NIST SP 800-175A cryptographic standards and security-strength governance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of CSG-R01 through CSG-R08 is not enforced, retired, verified, matched, audited,
+    maintained, certified or reviewed.
+    At risk: last quarterly NIST SP 800-175A cryptographic standards and security-strength governance review missing or more than
+    90 days old (crypto_strength_review_age_days > 90), or a system type outside
+    federal_civilian_crypto_strength/defense_mission_crypto_strength/enterprise_corporate_crypto_strength/
+    healthcare_clinical_crypto_strength/contractor_shared_service_crypto_strength.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _csg5010_norm(system_type)
+    if type_filter not in NIST800175A_CRYPTO_STRENGTH_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _csg5010_norm(status)
+    if status_filter not in NIST800175A_CRYPTO_STRENGTH_STATUSES:
+        status_filter = ""
+    severity_filter = _csg5010_norm(severity)
+    if severity_filter not in NIST800175A_CRYPTO_STRENGTH_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _csg5010_rows(s, org_filter)
+        if rows:
+            links = _csg5010_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _csg5010_norm(r.get("system_type"))
+        inventory = _csg5010_flag(r.get("min_128bit_security_strength_enforced"), 1)
+        dfd = _csg5010_flag(r.get("legacy_sha1_3des_rsa1024_retired"), 1)
+        vectors = _csg5010_flag(r.get("fips_140_3_approved_mode_verified"), 1)
+        mapping = _csg5010_flag(r.get("key_length_lifetime_policy_matched"), 1)
+        residual = _csg5010_flag(r.get("approved_hash_mac_modes_audited"), 1)
+        gate = _csg5010_flag(r.get("crypto_agility_inventory_maintained"), 1)
+        third_party = _csg5010_flag(r.get("drbg_entropy_source_certified"), 1)
+        feedback = _csg5010_flag(r.get("annual_algorithm_transition_reviewed"), 1)
+        flow_n = round(max(0.0, _lof_float(r.get("crypto_module_count"))), 2)
+        vector_n = round(max(0.0, _lof_float(r.get("algorithm_profile_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_crypto_strength_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800175A_CRYPTO_STRENGTH_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "min_128bit_security_strength_not_enforced": bool(inventory == 0),
+            "legacy_sha1_3des_rsa1024_not_retired": bool(dfd == 0),
+            "fips_140_3_approved_mode_not_verified": bool(vectors == 0),
+            "key_length_lifetime_policy_not_matched": bool(mapping == 0),
+            "approved_hash_mac_modes_not_audited": bool(residual == 0),
+            "crypto_agility_inventory_not_maintained": bool(gate == 0),
+            "drbg_entropy_source_not_certified": bool(third_party == 0),
+            "annual_algorithm_transition_not_reviewed": bool(feedback == 0),
+            "stale_crypto_strength_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800175A_CRYPTO_STRENGTH_SYSTEM_TYPES),
+        }
+        nc_keys = ("min_128bit_security_strength_not_enforced", "legacy_sha1_3des_rsa1024_not_retired",
+                   "fips_140_3_approved_mode_not_verified", "key_length_lifetime_policy_not_matched",
+                   "approved_hash_mac_modes_not_audited", "crypto_agility_inventory_not_maintained",
+                   "drbg_entropy_source_not_certified", "annual_algorithm_transition_not_reviewed")
+        ar_keys = ("stale_crypto_strength_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CSG-R01": "fail" if flags["min_128bit_security_strength_not_enforced"] else "pass",
+            "CSG-R02": "fail" if flags["legacy_sha1_3des_rsa1024_not_retired"] else "pass",
+            "CSG-R03": "fail" if flags["fips_140_3_approved_mode_not_verified"] else "pass",
+            "CSG-R04": "fail" if flags["key_length_lifetime_policy_not_matched"] else "pass",
+            "CSG-R05": "fail" if flags["approved_hash_mac_modes_not_audited"] else "pass",
+            "CSG-R06": "fail" if flags["crypto_agility_inventory_not_maintained"] else "pass",
+            "CSG-R07": "fail" if flags["drbg_entropy_source_not_certified"] else "pass",
+            "CSG-R08": "fail" if flags["annual_algorithm_transition_not_reviewed"] else "pass",
+            "CSG-R09": ("at_risk" if (flags["stale_crypto_strength_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["min_128bit_security_strength_not_enforced"]:
+            add_finding("CSG-R01", "critical", "CSG-R01",
+                        f"{label}: federal data-in-transit and data-at-rest cipher suites do not all meet at least 128-bit effective security strength per NIST SP 800-175A (NIST-800-175A-S2) (crypto modules {flow_n}; algorithm profiles {vector_n})",
+                        "NIST-800-175A-S2",
+                        "Enforce at least 128-bit effective security strength on all federal data-in-transit and data-at-rest cipher suites")
+        if flags["legacy_sha1_3des_rsa1024_not_retired"]:
+            add_finding("CSG-R02", "high", "CSG-R02",
+                        f"{label}: SHA-1 signatures, 3DES, RC4 and RSA-1024 keys are not "
+                        f"fully retired from production endpoints and archives (NIST-800-131A-R2)",
+                        "NIST-800-131A-R2",
+                        "Retire SHA-1 signatures, 3DES, RC4 and RSA-1024 keys from production endpoints and archives")
+        if flags["fips_140_3_approved_mode_not_verified"]:
+            add_finding("CSG-R03", "critical", "CSG-R03",
+                        f"{label}: cryptographic modules do not "
+                        f"operate in FIPS 140-3 approved mode with active CMVP certificate tracking (FIPS-140-3)",
+                        "FIPS-140-3",
+                        "Operate cryptographic modules in FIPS 140-3 approved mode with active CMVP certificate tracking")
+        if flags["key_length_lifetime_policy_not_matched"]:
+            add_finding("CSG-R04", "high", "CSG-R04",
+                        f"{label}: asymmetric key sizes and symmetric cryptoperiods do not "
+                        f"match data sensitivity and long-term protection horizons (NIST-800-57-P1)",
+                        "NIST-800-57-P1",
+                        "Match asymmetric key sizes and symmetric cryptoperiods to data sensitivity and long-term protection horizons")
+        if flags["approved_hash_mac_modes_not_audited"]:
+            add_finding("CSG-R05", "high", "CSG-R05",
+                        f"{label}: NIST-approved SHA-2/SHA-3 hashes, HMAC and AEAD cipher modes such as AES-GCM are not "
+                        f"the only permitted hash, MAC and cipher modes (NIST-800-175A-S3)",
+                        "NIST-800-175A-S3",
+                        "Permit only NIST-approved SHA-2/SHA-3 hashes, HMAC and AEAD cipher modes such as AES-GCM")
+        if flags["crypto_agility_inventory_not_maintained"]:
+            add_finding("CSG-R06", "high", "CSG-R06",
+                        f"{label}: enterprise cryptographic inventory does not "
+                        f"catalog every algorithm, library, key length and owner for rapid rotation (NIST-800-175A-S4)",
+                        "NIST-800-175A-S4",
+                        "Maintain an enterprise cryptographic inventory cataloging every algorithm, library, key length and owner for rapid rotation")
+        if flags["drbg_entropy_source_not_certified"]:
+            add_finding("CSG-R07", "high", "CSG-R07",
+                        f"{label}: deterministic random bit sources do not "
+                        f"use NIST SP 800-90A/B/C compliant entropy with health-test logging (NIST-800-90A)",
+                        "NIST-800-90A",
+                        "Use NIST SP 800-90A/B/C compliant entropy with health-test logging for deterministic random bit sources")
+        if flags["annual_algorithm_transition_not_reviewed"]:
+            add_finding("CSG-R08", "critical", "CSG-R08",
+                        f"{label}: annual cryptographic transition reviews do not "
+                        f"track NIST deprecation schedules and PQC readiness milestones (NIST-800-53-SC-13)",
+                        "NIST-800-53-SC-13",
+                        "Run annual cryptographic transition reviews that track NIST deprecation schedules and PQC readiness milestones")
+        if flags["stale_crypto_strength_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("CSG-R09", "medium", "CSG-R09",
+                        f"{label}: last quarterly NIST SP 800-175A cryptographic standards and security-strength governance review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-175A-S2",
+                        "Complete the quarterly NIST SP 800-175A cryptographic standards and security-strength governance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("CSG-R09", "medium", "CSG-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-175A crypto strength system type",
+                        "NIST-800-175A-S2",
+                        "Set the system type to federal_civilian_crypto_strength, defense_mission_crypto_strength, "
+                        "enterprise_corporate_crypto_strength, healthcare_clinical_crypto_strength or contractor_shared_service_crypto_strength")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "min_128bit_security_strength_enforced": inventory,
+            "legacy_sha1_3des_rsa1024_retired": dfd,
+            "fips_140_3_approved_mode_verified": vectors,
+            "key_length_lifetime_policy_matched": mapping,
+            "approved_hash_mac_modes_audited": residual,
+            "crypto_agility_inventory_maintained": gate,
+            "drbg_entropy_source_certified": third_party,
+            "annual_algorithm_transition_reviewed": feedback,
+            "crypto_module_count": flow_n,
+            "algorithm_profile_count": vector_n,
+            "last_crypto_strength_review_date": r.get("last_crypto_strength_review_date"),
+            "crypto_strength_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800175A_CRYPTO_STRENGTH_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800175A_CRYPTO_STRENGTH_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800175A_CRYPTO_STRENGTH_CLAUSE_REFS),
+    }
+
+
+def render_v5010_nist800175a_crypto_strength_markdown(report: dict) -> str:
+    """Render the NIST SP 800-175A cryptographic standards and security-strength governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-175A Cryptographic Standards and Security-Strength Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800175a-crypto-strength-audits")
+def api_kcontracts_nist800175a_crypto_strength_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5010_nist800175a_crypto_strength_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5010_nist800175a_crypto_strength_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800175a-crypto-strength-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v50.20 GovCon / Enterprise ISO/IEC 29151 PII Protection Controls & Data-Processor Safeguards Auditor ----------------
+ISO29151_PII_CONTROLS_TABLE = "k_govcon_iso29151_pii_controls_audits"
+
+
+ISO29151_PII_CONTROLS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso29151_pii_controls_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    pii_classification_labeling_enforced INTEGER DEFAULT 1,
+    pii_minimization_masking_applied INTEGER DEFAULT 1,
+    pii_encryption_at_rest_transit_verified INTEGER DEFAULT 1,
+    pii_access_rbac_need_to_know_audited INTEGER DEFAULT 1,
+    pii_audit_trail_tamper_protected INTEGER DEFAULT 1,
+    pii_processor_contract_clauses_signed INTEGER DEFAULT 1,
+    pii_retention_secure_erasure_enforced INTEGER DEFAULT 1,
+    pii_breach_notification_sla_tested INTEGER DEFAULT 1,
+    pii_repository_count REAL NOT NULL DEFAULT 0,
+    pii_processor_count REAL NOT NULL DEFAULT 0,
+    last_pii_controls_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_iso29151_pii_controls_audits_org_key
+    ON k_govcon_iso29151_pii_controls_audits (org_id, audit_key);
+"""
+
+
+ISO29151_PII_CONTROLS_SYSTEM_TYPES = (
+    "federal_civilian_pii_controls", "defense_mission_pii_controls",
+    "enterprise_corporate_pii_controls", "healthcare_clinical_pii_controls",
+    "contractor_shared_service_pii_controls",
+)
+
+
+ISO29151_PII_CONTROLS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+ISO29151_PII_CONTROLS_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+ISO29151_PII_CONTROLS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+ISO29151_PII_CONTROLS_REVIEW_MAX_AGE_DAYS = 90
+
+
+ISO29151_PII_CONTROLS_CONTROLS = (
+    ("PPC-R01", "All PII Fields and Datasets Carry Standardized Sensitivity Labels and Handling Rules per ISO/IEC 29151",
+     "ISO-29151-A.6"),
+    ("PPC-R02", "Non-Production Environments Use Synthetic or Masked Datasets and Production Queries Enforce Field Minimization",
+     "ISO-29151-A.8"),
+    ("PPC-R03", "PII Stores, Backups, and Inter-Service Transfers Use FIPS-Approved Encryption with Isolated Key Management",
+     "ISO-29151-A.9"),
+    ("PPC-R04", "Role-Based Access to PII Enforces Strict Need-to-Know Permissions with Quarterly Entitlement Recertification",
+     "ISO-29151-A.10"),
+    ("PPC-R05", "Read, Export, and Modification Events on PII Records Are Logged with Actor Identity to Tamper-Evident Storage",
+     "ISO-29151-A.12"),
+    ("PPC-R06", "Third-Party PII Processors Operate Under Signed Data-Processing Addenda with Sub-Processor Approval Rules",
+     "ISO-29151-A.15"),
+    ("PPC-R07", "PII Exceeding Approved Retention Windows Is Purged via Cryptographic Erasure or NIST SP 800-88 Sanitization",
+     "ISO-29151-A.16"),
+    ("PPC-R08", "PII Breach Triage, Supervisory Notification Timelines, and Principal Notice Workflows Are Drilled Semi-Annually",
+     "NIST-800-53-PT-3"),
+    ("PPC-R09", "Quarterly ISO/IEC 29151 PII Protection Controls and Data-Processor Safeguards Review Completed Within 90 Days and System Type Checks",
+     "ISO-29151-A.6"),
+)
+
+
+ISO29151_PII_CONTROLS_CLAUSE_REFS = [
+    "ISO-29151-A.6",
+    "ISO-29151-A.8",
+    "ISO-29151-A.9",
+    "ISO-29151-A.10",
+    "ISO-29151-A.12",
+    "ISO-29151-A.15",
+    "ISO-29151-A.16",
+    "NIST-800-53-PT-3",
+]
+
+
+def ensure_iso29151_pii_controls_audits_table() -> None:
+    """Create k_govcon_iso29151_pii_controls_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(ISO29151_PII_CONTROLS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ppc5020_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Pii-Controls, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ppc5020_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ppc5020_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, pii_classification_labeling_enforced, pii_minimization_masking_applied, pii_encryption_at_rest_transit_verified, "
+        "pii_access_rbac_need_to_know_audited, pii_audit_trail_tamper_protected, pii_processor_contract_clauses_signed, "
+        "pii_retention_secure_erasure_enforced, pii_breach_notification_sla_tested, pii_repository_count, pii_processor_count, "
+        "last_pii_controls_review_date, notes, updated_at "
+        "FROM k_govcon_iso29151_pii_controls_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _ppc5020_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5020_iso29151_pii_controls_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise ISO/IEC 29151 PII protection controls and data-processor safeguards posture across
+    federal civilian PII controls, defense mission PII controls, enterprise corporate PII controls, healthcare clinical
+    PII controls and contractor shared service PII controls system types for ISO/IEC 29151 PII protection controls guidance
+    and NIST SP 800-53 PT-3 (public framework IDs and clause references only):
+    PPC-R01 all PII fields and datasets carry standardized sensitivity labels and handling rules per ISO/IEC 29151 (ISO-29151-A.6);
+    PPC-R02 non-production environments use synthetic or masked datasets and production queries enforce field minimization (ISO-29151-A.8);
+    PPC-R03 PII stores, backups, and inter-service transfers use FIPS-approved encryption with isolated key management (ISO-29151-A.9);
+    PPC-R04 role-based access to PII enforces strict need-to-know permissions with quarterly entitlement recertification (ISO-29151-A.10);
+    PPC-R05 read, export, and modification events on PII records are logged with actor identity to tamper-evident storage (ISO-29151-A.12);
+    PPC-R06 third-party PII processors operate under signed data-processing addenda with sub-processor approval rules (ISO-29151-A.15);
+    PPC-R07 PII exceeding approved retention windows is purged via cryptographic erasure or NIST SP 800-88 sanitization (ISO-29151-A.16);
+    PPC-R08 PII breach triage, supervisory notification timelines, and principal notice workflows are drilled semi-annually (NIST-800-53-PT-3);
+    PPC-R09 quarterly ISO/IEC 29151 PII protection controls and data-processor safeguards review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of PPC-R01 through PPC-R08 is not enforced, applied, verified, audited, protected, signed, enforced, or tested.
+    At risk: last quarterly ISO/IEC 29151 PII protection controls and data-processor safeguards review missing or more than
+    90 days old (pii_controls_review_age_days > 90), or a system type outside
+    federal_civilian_pii_controls/defense_mission_pii_controls/enterprise_corporate_pii_controls/
+    healthcare_clinical_pii_controls/contractor_shared_service_pii_controls.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _ppc5020_norm(system_type)
+    if type_filter not in ISO29151_PII_CONTROLS_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _ppc5020_norm(status)
+    if status_filter not in ISO29151_PII_CONTROLS_STATUSES:
+        status_filter = ""
+    severity_filter = _ppc5020_norm(severity)
+    if severity_filter not in ISO29151_PII_CONTROLS_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _ppc5020_rows(s, org_filter)
+        if rows:
+            links = _ppc5020_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _ppc5020_norm(r.get("system_type"))
+        pdp = _ppc5020_flag(r.get("pii_classification_labeling_enforced"), 1)
+        pip = _ppc5020_flag(r.get("pii_minimization_masking_applied"), 1)
+        pap = _ppc5020_flag(r.get("pii_encryption_at_rest_transit_verified"), 1)
+        deny = _ppc5020_flag(r.get("pii_access_rbac_need_to_know_audited"), 1)
+        fresh = _ppc5020_flag(r.get("pii_audit_trail_tamper_protected"), 1)
+        unit = _ppc5020_flag(r.get("pii_processor_contract_clauses_signed"), 1)
+        log = _ppc5020_flag(r.get("pii_retention_secure_erasure_enforced"), 1)
+        sod = _ppc5020_flag(r.get("pii_breach_notification_sla_tested"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("pii_repository_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("pii_processor_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_pii_controls_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > ISO29151_PII_CONTROLS_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "pii_classification_labeling_not_enforced": bool(pdp == 0),
+            "pii_minimization_masking_not_applied": bool(pip == 0),
+            "pii_encryption_at_rest_transit_not_verified": bool(pap == 0),
+            "pii_access_rbac_need_to_know_not_audited": bool(deny == 0),
+            "pii_audit_trail_tamper_not_protected": bool(fresh == 0),
+            "pii_processor_contract_clauses_not_signed": bool(unit == 0),
+            "pii_retention_secure_erasure_not_enforced": bool(log == 0),
+            "pii_breach_notification_sla_not_tested": bool(sod == 0),
+            "stale_pii_controls_review": review_stale,
+            "invalid_system_type": bool(stype not in ISO29151_PII_CONTROLS_SYSTEM_TYPES),
+        }
+        nc_keys = ("pii_classification_labeling_not_enforced", "pii_minimization_masking_not_applied",
+                   "pii_encryption_at_rest_transit_not_verified", "pii_access_rbac_need_to_know_not_audited",
+                   "pii_audit_trail_tamper_not_protected", "pii_processor_contract_clauses_not_signed",
+                   "pii_retention_secure_erasure_not_enforced", "pii_breach_notification_sla_not_tested")
+        ar_keys = ("stale_pii_controls_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PPC-R01": "fail" if flags["pii_classification_labeling_not_enforced"] else "pass",
+            "PPC-R02": "fail" if flags["pii_minimization_masking_not_applied"] else "pass",
+            "PPC-R03": "fail" if flags["pii_encryption_at_rest_transit_not_verified"] else "pass",
+            "PPC-R04": "fail" if flags["pii_access_rbac_need_to_know_not_audited"] else "pass",
+            "PPC-R05": "fail" if flags["pii_audit_trail_tamper_not_protected"] else "pass",
+            "PPC-R06": "fail" if flags["pii_processor_contract_clauses_not_signed"] else "pass",
+            "PPC-R07": "fail" if flags["pii_retention_secure_erasure_not_enforced"] else "pass",
+            "PPC-R08": "fail" if flags["pii_breach_notification_sla_not_tested"] else "pass",
+            "PPC-R09": ("at_risk" if (flags["stale_pii_controls_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["pii_classification_labeling_not_enforced"]:
+            add_finding("PPC-R01", "critical", "PPC-R01",
+                        f"{label}: PII fields and datasets do not all carry standardized sensitivity labels and handling rules per ISO/IEC 29151 (ISO-29151-A.6) (PII repositories {policy_n}; PII processors {pdp_n})",
+                        "ISO-29151-A.6",
+                        "Apply standardized sensitivity labels and handling rules to all PII fields and datasets per ISO/IEC 29151")
+        if flags["pii_minimization_masking_not_applied"]:
+            add_finding("PPC-R02", "high", "PPC-R02",
+                        f"{label}: non-production environments do not use synthetic or masked datasets or "
+                        f"production queries do not enforce field minimization (ISO-29151-A.8)",
+                        "ISO-29151-A.8",
+                        "Use synthetic or masked datasets in non-production environments and enforce field minimization on production queries")
+        if flags["pii_encryption_at_rest_transit_not_verified"]:
+            add_finding("PPC-R03", "critical", "PPC-R03",
+                        f"{label}: PII stores, backups, and inter-service transfers do not "
+                        f"use FIPS-approved encryption with isolated key management (ISO-29151-A.9)",
+                        "ISO-29151-A.9",
+                        "Protect PII stores, backups, and inter-service transfers with FIPS-approved encryption and isolated key management")
+        if flags["pii_access_rbac_need_to_know_not_audited"]:
+            add_finding("PPC-R04", "high", "PPC-R04",
+                        f"{label}: role-based access to PII does not "
+                        f"enforce strict need-to-know permissions with quarterly entitlement recertification (ISO-29151-A.10)",
+                        "ISO-29151-A.10",
+                        "Enforce strict need-to-know permissions for role-based access to PII with quarterly entitlement recertification")
+        if flags["pii_audit_trail_tamper_not_protected"]:
+            add_finding("PPC-R05", "high", "PPC-R05",
+                        f"{label}: read, export, and modification events on PII records are not "
+                        f"logged with actor identity to tamper-evident storage (ISO-29151-A.12)",
+                        "ISO-29151-A.12",
+                        "Log read, export, and modification events on PII records with actor identity to tamper-evident storage")
+        if flags["pii_processor_contract_clauses_not_signed"]:
+            add_finding("PPC-R06", "high", "PPC-R06",
+                        f"{label}: third-party PII processors do not "
+                        f"operate under signed data-processing addenda with sub-processor approval rules (ISO-29151-A.15)",
+                        "ISO-29151-A.15",
+                        "Bind third-party PII processors with signed data-processing addenda that include sub-processor approval rules")
+        if flags["pii_retention_secure_erasure_not_enforced"]:
+            add_finding("PPC-R07", "high", "PPC-R07",
+                        f"{label}: PII exceeding approved retention windows is not "
+                        f"purged via cryptographic erasure or NIST SP 800-88 sanitization (ISO-29151-A.16)",
+                        "ISO-29151-A.16",
+                        "Purge PII exceeding approved retention windows via cryptographic erasure or NIST SP 800-88 sanitization")
+        if flags["pii_breach_notification_sla_not_tested"]:
+            add_finding("PPC-R08", "critical", "PPC-R08",
+                        f"{label}: PII breach triage, supervisory notification timelines, and principal notice workflows are not "
+                        f"drilled semi-annually (NIST-800-53-PT-3)",
+                        "NIST-800-53-PT-3",
+                        "Drill PII breach triage, supervisory notification timelines, and principal notice workflows semi-annually")
+        if flags["stale_pii_controls_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("PPC-R09", "medium", "PPC-R09",
+                        f"{label}: last quarterly ISO/IEC 29151 PII protection controls and data-processor safeguards review "
+                        f"{detail} (limit 90 days)",
+                        "ISO-29151-A.6",
+                        "Complete the quarterly ISO/IEC 29151 PII protection controls and data-processor safeguards review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("PPC-R09", "medium", "PPC-R09",
+                        f"{label}: system type is missing or not a recognized ISO/IEC 29151 PII protection controls and data-processor safeguards system type",
+                        "ISO-29151-A.6",
+                        "Set the system type to federal_civilian_pii_controls, defense_mission_pii_controls, "
+                        "enterprise_corporate_pii_controls, healthcare_clinical_pii_controls or contractor_shared_service_pii_controls")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "pii_classification_labeling_enforced": pdp,
+            "pii_minimization_masking_applied": pip,
+            "pii_encryption_at_rest_transit_verified": pap,
+            "pii_access_rbac_need_to_know_audited": deny,
+            "pii_audit_trail_tamper_protected": fresh,
+            "pii_processor_contract_clauses_signed": unit,
+            "pii_retention_secure_erasure_enforced": log,
+            "pii_breach_notification_sla_tested": sod,
+            "pii_repository_count": policy_n,
+            "pii_processor_count": pdp_n,
+            "last_pii_controls_review_date": r.get("last_pii_controls_review_date"),
+            "pii_controls_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (ISO29151_PII_CONTROLS_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in ISO29151_PII_CONTROLS_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(ISO29151_PII_CONTROLS_CLAUSE_REFS),
+    }
+
+
+def render_v5020_iso29151_pii_controls_markdown(report: dict) -> str:
+    """Render the ISO/IEC 29151 PII protection controls and data-processor safeguards audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 29151 PII Protection Controls and Data-Processor Safeguards Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/iso29151-pii-controls-audits")
+def api_kcontracts_iso29151_pii_controls_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5020_iso29151_pii_controls_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5020_iso29151_pii_controls_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso29151-pii-controls-audits.md"'},
         )
     return JSONResponse(report)

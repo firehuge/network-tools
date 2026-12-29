@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [39.6.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon cryptographic standards and security-strength auditor:**
+  - Added the NIST SP 800-175A cryptographic standards and security-strength governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon PII protection controls auditor:**
+  - Added the ISO/IEC 29151 PII protection controls and data-processor safeguards auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server CouchDB lifecycle and AWS S3 replication, IAM role permissions boundary and Lambda reserved concurrency posture auditing:**
+  - Added live, keyless CouchDB release lifecycle auditing, with database fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS S3 replication, IAM role permissions boundary, and Lambda reserved concurrency posture auditor.
+- **Firewall auditors:**
+  - Added FWV276A-FWV276D: live Cloudflare DNS-over-HTTPS MG record checks, and AWS Synthetics canary, MediaPackage DRM encryption, and CloudHSM FIPS mode sandbox firewall auditors.
+
 ## [39.5.0-beta.1] - 2026-12-28
 
 ### Highlights
