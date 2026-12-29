@@ -23,6 +23,11 @@ import ast
 import re
 from pathlib import Path
 
+try:
+    from scripts import user_guide_part4_vendors as vendor_guide
+except ImportError:
+    import user_guide_part4_vendors as vendor_guide
+
 ROOT = Path(__file__).resolve().parent.parent
 PART4_FILE = "15-firewall-and-network-checks.md"
 PART4_MARKER = "<!-- GENERATED: Part IV firewall and network checks -->"
@@ -105,7 +110,7 @@ _RUN = (
 SECTION_INTROS = {
     "Palo Alto": "These checks are specific to Palo Alto PAN-OS, Panorama, or another Palo Alto platform. " + _RUN,
     "FortiGate": "These checks are specific to Fortinet FortiGate or FortiOS. Checks that also name other vendors are grouped by function later in this part. " + _RUN,
-    "Cisco": "These checks are specific to Cisco, including ASA, FTD, IOS XE, NX-OS and Meraki where the check is Cisco-only. " + _RUN,
+    "Cisco": "These checks are specific to Cisco, including ASA, FTD, NX-OS and Meraki where the check is Cisco-only. " + _RUN,
     "Juniper": "These checks are specific to Juniper Junos or SRX. Checks that also name other vendors are grouped by function later in this part. " + _RUN,
     "MikroTik": "These checks are specific to MikroTik RouterOS. If this section has no rows, the MikroTik checks in this release also name other vendors and are grouped by function. " + _RUN,
     "pfSense": "These checks are specific to pfSense. Checks that also name other vendors are grouped by function later in this part. " + _RUN,
@@ -507,6 +512,82 @@ def _name_vendors(name: str, api: str) -> list[str]:
     return hits
 
 
+
+SECTION_OVERRIDES = {
+    "fw_enterprise_fortianalyzer_cortex_datalake_log_fw_auditor": "Logging and SIEM",
+    "fw_attack_path_lateral_analyzer": "Segmentation",
+    "fw_cdn_edge_bot_shield": "IPS, threat and URL filtering",
+    "fw_cross_domain_data_diode_security": "Segmentation",
+    "fw_dci_multisite_stretch_security": "Layer 2 switching",
+    "fw_ebpf_cilium_runtime_network": "Cloud network",
+    "fw_enterprise_aviatrix_alkira_prosimo_transit_fw_auditor": "Cloud network",
+    "fw_enterprise_centrifugo_soketi_mercure_leafnode_pubsub_fw_auditor": "Messaging, mail and collaboration",
+    "fw_enterprise_chargen_echo_discard_udp_amp_fw_auditor": "Network protocol hardening",
+    "fw_enterprise_coap_rfc7252_udp5683_amp_dtls_fw_auditor": "OT and ICS",
+    "fw_enterprise_crossplane_kargo_rancher_fleet_keptn_fw_auditor": "Containers and orchestration",
+    "fw_enterprise_detnet_rfc8655_tsn_preof_injection_fw_auditor": "OT and ICS",
+    "fw_enterprise_ebpf_xdp_nftables_host_kernel_fw_auditor": "Segmentation",
+    "fw_enterprise_efp_urpf_bcp84_rfc8704_multihomed_sav_fw_auditor": "Routing and BGP",
+    "fw_enterprise_finger_tcp79_ident_tcp113_recon_fw_auditor": "Legacy and cleartext protocols",
+    "fw_enterprise_flink_6123_debezium_8083_schema_registry_8081_stream_fw_auditor": "Data platforms",
+    "fw_enterprise_ftp_bounce_rfc2577_port_alg_fw_auditor": "Legacy and cleartext protocols",
+    "fw_enterprise_harbor_artifactory_nexus_8081_artifact_registry_fw_auditor": "Containers and orchestration",
+    "fw_enterprise_iceberg_rest_nessie_lakefs_gravitino_catalog_fw_auditor": "Data platforms",
+    "fw_enterprise_ipsla_active_probe_responder_auth_fw_auditor": "Observability and monitoring",
+    "fw_enterprise_live_endoflife_fw_os_eol_exposure_auditor": "Compliance mappings",
+    "fw_enterprise_loki_3100_tempo_3200_mimir_9009_jaeger_14250_obs_fw_auditor": "Observability and monitoring",
+    "fw_enterprise_meraki_aruba_central_juniper_mist_fw_auditor": "Wireless and SD-WAN",
+    "fw_enterprise_mipv4_rfc5944_udp434_agent_sunset_fw_auditor": "Routing and BGP",
+    "fw_enterprise_moveit_goanywhere_servu_mft_fw_auditor": "Storage, backup and data services",
+    "fw_enterprise_netskope_cato_zpa_connector_fw_auditor": "Service mesh and zero-trust access",
+    "fw_enterprise_network_digital_twin_forward_suzieq_reachability_ci_auditor": "Network operations and change",
+    "fw_enterprise_network_east_west_ransomware_lateral_movement_canary_auditor": "Segmentation",
+    "fw_enterprise_openfga_cerbos_spicedb_authz_pdp_fw_auditor": "Identity and AAA",
+    "fw_enterprise_openmetadata_datahub_amundsen_catalog_fw_auditor": "Data platforms",
+    "fw_enterprise_posture_v2": "Compliance mappings",
+    "fw_enterprise_proofpoint_mimecast_barracuda_seg_fw_auditor": "Messaging, mail and collaboration",
+    "fw_enterprise_rdma_rocev2_lossless_pfc_ecn_dcqcn_congestion_guard_auditor": "Transport protocols",
+    "fw_ai_rdma_rocev2_fabric_security": "Transport protocols",
+    "fw_enterprise_rpl_rfc6550_6lowpan_dodag_rank_auth_fw_auditor": "OT and ICS",
+    "fw_enterprise_shlink_yourls_kutt_dub_url_shortener_fw_auditor": "Web, API and proxy exposure",
+    "fw_enterprise_slp_udp427_cve202329552_ripv1_udp520_amp_fw_auditor": "Network protocol hardening",
+    "fw_enterprise_stun_turn_rfc8489_ssrf_relay_fw_auditor": "Voice and media",
+    "fw_enterprise_tls13_ech_rfc9460_svcb_decryption_bypass_fw_auditor": "Transport protocols",
+    "fw_enterprise_uptime_kuma_gatus_statping_kener_prober_fw_auditor": "Observability and monitoring",
+    "fw_enterprise_zot_spegel_trow_distribution_oci_mirror_fw_auditor": "Containers and orchestration",
+    "fw_industrial_5g_private_lte_apn_perimeter_auditor": "WAN, cellular and satellite",
+    "fw_mergers_acquisitions_ma_untrusted_interconnect_auditor": "Segmentation",
+    "fw_network_resilience_dr_tabletop_scorer": "High availability",
+    "fw_pqc_crypto_agility_inventory_auditor": "Certificates and PKI",
+    "fw_rdp_winrm_smb_lateral_movement_perimeter_auditor": "Segmentation",
+    "fw_saas_tenant_restriction_ip_allowlist_auditor": "Egress controls",
+    "fw_change_blast_radius": "Network operations and change",
+    "fw_enterprise_memcached_11211_cldap_udp389_amp_fw_auditor": "Network protocol hardening",
+    "fw_enterprise_akeneo_pimcore_ergonode_pim_dam_fw_auditor": "Hosted business applications",
+    "fw_enterprise_semaphore_rundeck_stackstorm_runbook_fw_auditor": "Network operations and change",
+    "fw_enterprise_static_null0_sinkhole_floating_ad_fw_auditor": "Routing and BGP",
+    "fw_enterprise_iana_rdap_ipv6_bootstrap_rir_fw_auditor": "Internet registry lookups",
+    "fw_enterprise_ripv2_rfc4822_ripng_legacy_sunset_auth_fw_auditor": "Routing and BGP",
+    "fw_enterprise_industrial_iiot_mqtt_opcua_broker_perimeter_auditor": "OT and ICS",
+    "fw_enterprise_homeassistant_openhab_zigbee2mqtt_frigate_iot_fw_auditor": "OT and ICS",
+    "fw_enterprise_voip_sip_sbc_srtp_tls_toll_fraud_perimeter_auditor": "Voice and media",
+    "fw_email_gateway_dmarc": "Messaging, mail and collaboration",
+    "fw_enterprise_email_gateway_dmarc_mta_sts_dane_tlsrpt_auditor": "Messaging, mail and collaboration",
+    "fw_enterprise_email_gateway_seg_dmarc_dkim_mta_sts_bimi_auditor": "Messaging, mail and collaboration",
+    "fw_database_wire_tls_private_subnet_auditor": "Storage, backup and data services",
+    "fw_enterprise_database_proxy_wire_tls_sql_firewall_auditor": "Storage, backup and data services",
+    "fw_enterprise_daytime_13_time_37_sysstat_11_netstat_15_fw_auditor": "Legacy and cleartext protocols",
+    "fw_enterprise_apollo_router_4000_connectrpc_graphql_fed_fw_auditor": "Web, API and proxy exposure",
+    "fw_change_blast_radius_simulator": "Network operations and change",
+    "fw_enterprise_fluxcd_ghactions_oidc_gitops_egress_fw_auditor": "Network operations and change",
+    "fw_enterprise_cdn_origin_shield_mtls_ip_lockdown_cache_poison_auditor": "IPS, threat and URL filtering",
+    "fw_enterprise_ssh_regresshion_cve2024_6387_maxstartups_fw_auditor": "Management plane",
+    "fw_enterprise_multicloud_transit_hub_inspection_east_west_auditor": "Cloud network",
+    "fw_enterprise_sdp_single_packet_authorization_spa_dark_cloud_auditor": "Service mesh and zero-trust access",
+    "fw_branch_sd_branch_poe_cam_physsec_auditor": "Segmentation",
+    "fw_enterprise_proxy_arp_rfc1027_garp_poison_guard_fw_auditor": "Layer 2 switching",
+}
+
 def classify(name: str, summary: str, source: str = "", api: str = "") -> tuple[str, str]:
     """Assign one vendor when the check is vendor-specific, otherwise a function area.
 
@@ -515,6 +596,8 @@ def classify(name: str, summary: str, source: str = "", api: str = "") -> tuple[
     when it names exactly one vendor and is not a slash-separated product list.
     Mentions buried in sample data or later docstring lines do not pick a vendor.
     """
+    if name in SECTION_OVERRIDES:
+        return SECTION_OVERRIDES[name], ""
     chosen = None
     hits = _name_vendors(name, api)
     peer_text = name.replace("_", " ") + " " + (api or "")
@@ -654,15 +737,18 @@ def render_part4(rows: list[dict[str, str]] | None = None) -> str:
         if section == "Other" and not items:
             continue
         lines += [f"## {section}", "", clean_prose(SECTION_INTROS[section]), ""]
+        vendor_lines = vendor_guide.vendor_blocks().get(section)
+        if vendor_lines:
+            lines += [clean_prose(line) if line and not line.startswith("|") else line for line in vendor_lines]
+            lines.append("")
+        if section in vendor_guide.CROSS_VENDOR:
+            lines += [clean_prose(line) if line and not line.startswith("|") else line for line in vendor_guide.CROSS_VENDOR[section]]
+            lines.append("")
         if section in VENDOR_MENTIONS:
             related = [
                 r for r in rows
                 if r["section"] != section and section in r.get("mentions", [])
             ]
-            if not items:
-                lines += [
-                    "No check module is named for this vendor alone. ",
-                ]
             if related:
                 lines += [
                     f"Multi-vendor checks that mention {section} are listed here by module ID. "

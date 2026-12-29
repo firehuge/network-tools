@@ -121,7 +121,12 @@ AREA_ORDER = [
 
 
 def module_index_markdown():
-    mods = read_modules()
+    # Public releases omit the held-back Cisco router connector, and drop any
+    # MODULES name whose app/p4 file is absent. Describe the public module list.
+    mods = [
+        m for m in read_modules()
+        if m != "iosxe" and (ROOT / "app" / "p4" / f"{m}.py").is_file()
+    ]
     groups = {}
     for m in mods:
         groups.setdefault(module_area(m), []).append(m)

@@ -64,8 +64,4 @@ MMIT itself runs offline, but the installers fetch some things from the network:
 - The Linux installer installs system packages such as Python with `apt` or `dnf`, so the server needs its normal package sources or a local mirror.
 - By default the Linux installer also tries to download compliance content (SCAP and STIG files). Use `--skip-content` to skip that. To load content offline, put the `scap-security-guide` zip, the DISA STIG library zip and the NIST OSCAL JSON files in a `content/` folder next to the installer. You can also upload content later under **Compliance > Library**.
 
-A fully offline installer bundle is not part of this beta. Plan the package sources before you start an offline install.
-
-## Screenshot
-
-Screenshot of the installer output: to be added from the public MMIT demo host in a later beta.
+This beta does not include a fully offline installer bundle. Plan the package sources before you start an offline install.

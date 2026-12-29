@@ -30,12 +30,12 @@ Lists work the same way across MMIT. Click a column heading to sort, filter in t
 
 Groups (roles) decide what each person can open. A user can have several groups. The groups include Admin, Auditor, Customer, Finance, Help Desk, ISSO, Network, PM and Server. Give each person the least access that lets them do their job.
 
-To create a user: open **Admin > Settings > Users & groups**, click **Add user**, pick the groups, and save.
+To create a user: open **Admin > Users & access > Users** (`/admin/users`), fill in **Create user**, pick a role template, and click **Create**.
 
 ## Customers (tenants)
 
-Service providers and multi-department shops can create one customer per organization in **Admin > Customers & API**. Customer users see only their own records. Staff who can see several customers use the customer picker at the top of the page. A single-company install can ignore customers.
+Service providers and multi-department shops can create one customer per organization in **Admin > Customers > Customers** (`/orgs`). Customer users see only their own records. Staff who can see several customers use the customer picker at the top of the page. A single-company install can ignore customers.
 
 ## Screenshot
 
-Screenshot of the home page and menu: to be added from the public MMIT demo host in a later beta.
+[Screenshot: the home page and menu]

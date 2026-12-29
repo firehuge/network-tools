@@ -20,15 +20,15 @@ If you kept the default, MMIT takes you to the MFA setup page next. If you ticke
 2. If MFA is set up for your account, MMIT asks for the second factor.
 3. If your organization uses single sign-on, a smart card or a passkey, the sign-in page shows those buttons when they are enabled.
 
-After several failed sign-ins, the account is locked for a while. Wait 15 minutes, or ask another admin to reset the password.
+After several failed sign-ins, the account is locked for a while. Wait 15 minutes, or ask another admin to clear the lockout or reset the password in **Admin > Users & access > Users**.
 
 ## First-run checklist
 
-1. Open **Admin > First-run checklist** and work through it.
-2. Set **Admin > Settings > Server URL** to the address that agents and users will use. Agent install commands use this value.
-3. Check **Admin > Time / NTP**.
-4. Take a first backup in **Admin > Backup & HA**.
-5. Add your first server with **Monitoring > Add Agent**, or your first device with **Monitoring > Add Device**.
+1. Open **Admin > System > Set-up guide** (`/setup/checklist`) and work through it.
+2. Set **Server URL** in **Admin > System > General settings** (`/settings`) to the address that agents and users will use. Agent install commands use this value.
+3. Check **Admin > System > Clock and time zone** (`/settings/time`).
+4. Take a first backup in **Admin > System > Backup and restore** (`/settings/backup`).
+5. Open **Network & Servers > Monitoring > Devices** (`/monitoring`). Add your first server with **Add Agent**, or your first device with **Add Device**.
 
 ## Sample data
 
@@ -36,4 +36,4 @@ Sample data is off by default. To try MMIT with sample data, install with `MMIT_
 
 ## Screenshot
 
-Screenshot of the first-admin page: to be added from the public MMIT demo host in a later beta.
+[Screenshot: the first-admin page]

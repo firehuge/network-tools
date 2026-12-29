@@ -1,4 +1,5 @@
 """MMIT User Guide (phase 1): chapter sources, syllabus anchors, offline assets, and the PDF build."""
+import ast
 import importlib.util
 import os
 import re
@@ -147,3 +148,178 @@ def test_build_produces_pdf_with_outline(tmp_path):
     if text:
         assert "Syllabus" in text
         assert "BETA" in text
+
+
+def _load_part4():
+    spec = importlib.util.spec_from_file_location(
+        "gen_user_guide_part4", ROOT / "scripts" / "gen_user_guide_part4.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _section(markdown: str, title: str) -> str:
+    marker = f"## {title}\n"
+    start = markdown.index(marker)
+    rest = markdown[start + len(marker):]
+    nxt = rest.find("\n## ")
+    return rest if nxt < 0 else rest[:nxt]
+
+
+def test_vendor_sections_have_steps_and_feature_tables():
+    mod = _load_part4()
+    text = mod.render_part4()
+    vendors = [
+        "Palo Alto", "FortiGate", "Cisco", "Juniper", "MikroTik",
+        "pfSense", "VyOS", "F5", "Azure", "GCP",
+    ]
+    for vendor in vendors:
+        body = _section(text, vendor)
+        assert "No check module is named for this vendor alone." not in body
+        assert "**Steps**" in body, vendor
+        assert "\n1. " in body, vendor
+        assert "| Feature | What it does | Changes the device | Testing tier |" in body, vendor
+        assert "Live device" in body or "Public API" in body or "Sandbox or simulated" in body or "Not yet tested (logic only)" in body
+        related = body.find("Multi-vendor checks that mention")
+        features = body.find("| Feature | What it does |")
+        if related >= 0:
+            assert features >= 0 and features < related, vendor
+
+
+def test_part4_builds_when_iosxe_is_absent(tmp_path):
+    pytest.importorskip("reportlab")
+    iosxe = ROOT / "app" / "p4" / "iosxe.py"
+    hidden = iosxe.with_suffix(".py.held")
+    # The public tree already omits the held-back connector.
+    moved = iosxe.is_file()
+    if moved:
+        iosxe.rename(hidden)
+    try:
+        mod = _load_part4()
+        cisco = _section(mod.render_part4(), "Cisco")
+        text = mod.render_part4()
+        cisco = _section(text, "Cisco")
+        lowered = text.lower()
+        for banned in ("ios-xe", "ios xe", "iosxe", "c8000", "c8kv", "pfsense live ipsec", "live ipsec status"):
+            assert banned not in lowered, banned
+        assert "**Test connection**" not in cisco
+        assert "Collect operational state" not in cisco
+        assert "**Steps**" in cisco
+        assert "| Feature | What it does | Changes the device | Testing tier |" in cisco
+        out = tmp_path / "MMIT-User-Guide.pdf"
+        r = subprocess.run(
+            [sys.executable, str(BUILD), "--out", str(out)],
+            capture_output=True, text=True, timeout=180,
+        )
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert out.is_file() and out.read_bytes().startswith(b"%PDF")
+    finally:
+        if moved:
+            hidden.rename(iosxe)
+
+def _matrix_entries():
+    entries = []
+    status_re = re.compile(
+        r"^\**\s*(Live-tested|Simulated / automated tests|Automated unit & API tests|Inferred / not live-tested|Deferred)"
+    )
+    for line in (ROOT / "docs" / "TESTING-MATRIX.md").read_text(encoding="utf-8").splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        status_indices = [i for i, c in enumerate(cells[1:], 1) if status_re.match(c)]
+        if not status_indices:
+            continue
+        status_index = status_indices[0]
+        name_index = 2 if re.match(r"\d{4}-\d{2}-\d{2}$", cells[0]) else 0
+        raw = cells[name_index]
+        names = {raw.replace("**", "").strip()}
+        bold = re.match(r"\*\*(.+?)\*\*", raw)
+        if bold:
+            names.add(bold.group(1))
+        names.add(re.split(r"\s+\(\x60", raw.replace("**", ""), maxsplit=1)[0].strip())
+        entries.append((names, cells[status_index]))
+    return entries
+
+
+def _check_tier_source(label, tier, source, entries):
+    assert isinstance(source, str) and source.strip(), f"{label}: {tier} has no testing-matrix source"
+    matches = [status for names, status in entries if source in names]
+    assert matches, f"{label}: source {source!r} is not in docs/TESTING-MATRIX.md"
+    expected = {
+        "Live device": r"Live-tested \(real device / lab\)",
+        "Public API": r"Live-tested \(public / dev API(?: — sandbox)?\)",
+    }[tier]
+    assert any(re.search(expected, status) for status in matches), (
+        f"{label}: {tier} does not match {source!r}: {matches}"
+    )
+
+
+def test_live_and_public_guide_tiers_reference_testing_matrix():
+    mod = _load_part4()
+    vg = mod.vendor_guide
+    entries = _matrix_entries()
+    tiers = {name: getattr(vg, name) for name in ("LIVE", "PUBLIC", "SIM", "LOGIC")}
+    checked_tiers = {vg.LIVE, vg.PUBLIC}
+
+    tree = ast.parse((ROOT / "scripts" / "user_guide_part4_vendors.py").read_text(encoding="utf-8"))
+    sourced_rows = []
+    checked = 0
+
+    def value(node):
+        if isinstance(node, ast.Name) and node.id in tiers:
+            return tiers[node.id]
+        return ast.literal_eval(node)
+
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_table"):
+            continue
+        for item in node.args[0].elts:
+            assert isinstance(item, ast.Tuple), ast.dump(item)
+            row = [value(e) for e in item.elts]
+            feature, tier = row[0], row[3]
+            sourced_rows.append((feature, tier))
+            if tier in checked_tiers:
+                source = row[4] if len(row) > 4 else ""
+                _check_tier_source(feature, tier, source, entries)
+                checked += 1
+
+    rendered = []
+    for vendor, body in vg.vendor_blocks().items():
+        in_table = False
+        for line in body:
+            if line == "| Feature | What it does | Changes the device | Testing tier |":
+                in_table = True
+                continue
+            if in_table:
+                if not line.startswith("|"):
+                    in_table = False
+                    continue
+                if line.startswith("|---"):
+                    continue
+                cells = [c.strip() for c in line.strip().strip("|").split("|")]
+                rendered.append((cells[0], cells[3]))
+    assert sorted(rendered) == sorted(sourced_rows), "Rendered vendor rows differ from the sourced data"
+
+    cross_lines = []
+    for entries_for_page in vg.CROSS_VENDOR.values():
+        cross_lines += [
+            line for line in entries_for_page
+            if line.startswith("Testing tier:") and (vg.LIVE in line or vg.PUBLIC in line)
+        ]
+    sourced_cross = []
+    for route, parts in vg.CROSS_VENDOR_TIERS.items():
+        sourced_cross.append("Testing tier: " + " ".join(text for _, text, _ in parts))
+        for tier, text, source in parts:
+            if tier in checked_tiers:
+                assert text.startswith(tier), (route, text)
+                _check_tier_source(route, tier, source, entries)
+                checked += 1
+    assert sorted(cross_lines) == sorted(sourced_cross), "Cross-vendor live tier without source data"
+    assert checked > 0
+
+    rendered_guide = "\n".join(
+        line for body in list(vg.vendor_blocks().values()) + list(vg.CROSS_VENDOR.values()) for line in body
+    )
+    for distinctive in ("(B-62)", "(B-93)", "(N-07)", "Vendor Case Diagnostics & Tech-Support Pull"):
+        assert distinctive not in rendered_guide

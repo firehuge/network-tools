@@ -72,4 +72,4 @@ There are two kinds:
 | `GET /network/cf-doh-nimloc/report.md` | Browser session | Markdown table of the default DNS check |
 | `GET /network/aws-ssm-document-share/report.md` | Browser session | Markdown table of a sample sandbox result |
 
-The full list of firewall and DNS checks will be in Part IV.
+Part IV lists the firewall and network checks by vendor or area, with the testing tier of each check.
