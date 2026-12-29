@@ -33,10 +33,25 @@ IMG_DIR = GUIDE_DIR / "img"
 SCREENSHOTS_PLACED = 0
 
 # Chapter markers and the screenshot file captured for each one.
-# A marker with no captured file stays a short placeholder in the PDF.
+# Every marker in the chapters must have an entry here or in PROSE_SCREENSHOTS.
 SCREENSHOT_FILES = {
     "the first-admin page": "first-admin.png",
     "the home page and menu": "home.png",
+    "the sign-in page": "login.png",
+    "the firewall rules page with the retrieval list and the analyze form": "p2-firewall-rules.png",
+    "an analysis page with the rulebase and recommendations": "p2-firewall-analysis.png",
+    "the rule hygiene findings table with severity and remediation columns": "p2-rule-hygiene.png",
+    "a sandbox aws check result showing risk levels and findings": "p2-sandbox-aws.png",
+    "the compliance hub overview with its tabs": "p2-compliance-hub.png",
+    "the proposals and pipeline page with the opportunity list": "p2-proposals.png",
+    "the bid / no-bid scorecard with the score and recommendation": "p2-proposal-scorecard.png",
+    "the rfp shred tab with extracted requirements": "p2-proposal-shred.png",
+    "the pricing and boe tab with the price summary": "p2-proposal-pricing.png",
+    "the executive dashboard with decisions waiting and top risks": "p2-executive-dashboard.png",
+    "the quarterly board pack list with export links": "p2-board-packs.png",
+    "the compliance framework crosswalks page with enabled and disabled badges": "p3-crosswalks.png",
+    "a crosswalk detail page with requirement ids and nist 800-53 mappings": "p3-crosswalk-detail.png",
+    "a firewall check markdown report with the findings table": "p4-firewall-report.png",
     "the server patching page with the summary, patch groups and server list": "p5-server-patching.png",
     "the software inventory page filtered by software name": "p5-software-inventory.png",
     "a patch job page with its status and captured output": "p5-patch-job.png",
@@ -48,11 +63,12 @@ SCREENSHOT_FILES = {
     "a lifecycle preview with proposed dates and the accept button": "p5-lifecycle-preview.png",
     "the cmdb lifecycle / eol dashboard with status counts": "p5-lifecycle-eol-dashboard.png",
     "the end-of-life risk radar summary cards": "p5-eol-risk-radar.png",
-    "the backup and restore page with the warm standby settings": "p6-backup-and-restore.png",
+    "the backup and restore page with the warm standby settings": "p6-backup-warm-standby.png",
     "the backup and restore page with the backup list and download form": "p6-backup-and-restore.png",
     "the backup restore verification page with run history": "p6-restore-tests.png",
 }
 PROSE_SCREENSHOTS = {
+    "screenshot of the installer help": ("installer-help.png", "Installer help output (install.sh --help)"),
 }
 SHOT_MARK = re.compile(r"^\[Screenshot:\s*(.+?)\]\s*$", re.I)
 MODULE_INDEX_FILE = "26-module-index.md"

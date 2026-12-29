@@ -22,6 +22,8 @@ If you kept the default, MMIT takes you to the MFA setup page next. If you ticke
 
 After several failed sign-ins, the account is locked for a while. Wait 15 minutes, or ask another admin to clear the lockout or reset the password in **Admin > Users & access > Users**.
 
+[Screenshot: the sign-in page]
+
 ## First-run checklist
 
 1. Open **Admin > System > Set-up guide** (`/setup/checklist`) and work through it.

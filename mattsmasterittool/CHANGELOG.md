@@ -26,6 +26,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 - Local command to reset a lost administrator password.
+- User guide screenshots for the sign-in page and the other pages that previously had placeholders.
 - NIST SP 800-107 and NIST SP 800-38F auditors.
 
 ### Known issues

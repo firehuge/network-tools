@@ -95,7 +95,7 @@ if [ -n "${MMIT_GUIDE_BASE_URL-}" ]; then
   if [ -z "$GUIDE_PY" ] && [ -x /workspace/guidevenv/bin/python ]; then GUIDE_PY=/workspace/guidevenv/bin/python; fi
   if [ -z "$GUIDE_PY" ]; then GUIDE_PY="${MMIT_PYTHON:-python3}"; fi
   set +e
-  "$GUIDE_PY" scripts/capture_user_guide_screens.py --img-dir "$GUIDE_IMG" > "$GUIDE_WORK/capture.log" 2>&1
+  "$GUIDE_PY" scripts/capture_user_guide_screens.py --with-local --img-dir "$GUIDE_IMG" > "$GUIDE_WORK/capture.log" 2>&1
   cap_rc=$?
   set -e
   # Never keep the capture log: a failure message could include the target address.
