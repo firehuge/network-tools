@@ -47,6 +47,79 @@ RAW_DAYS = int(os.environ.get("MMIT_METRICS_RAW_DAYS", "7") or 7)
 KEEP_DAYS = int(os.environ.get("MMIT_METRICS_KEEP_DAYS", "90") or 90)
 
 
+_RULE_FIELDS = ("warn", "crit", "consecutive", "enabled", "page")
+
+
+def _rule_key(r):
+    """User-edited rules take precedence over system defaults; the most recent edit wins."""
+    system = r["who"] == "system"
+    return (not system, "" if system else str(r["ts"] or ""), r["id"])
+
+
+def _preferred(rows):
+    rows = [dict(r) for r in rows]
+    return max(rows, key=_rule_key) if rows else None
+
+
+def _duplicate_thresholds(c):
+    groups = {}
+    for r in c.execute("SELECT * FROM mon_thresholds ORDER BY id").fetchall():
+        d = dict(r)
+        groups.setdefault((d["metric"], d["org_id"], d["asset_id"]), []).append(d)
+    removed, changed, affected = [], [], 0
+    for rows in groups.values():
+        if len(rows) < 2: continue
+        affected += 1
+        keep = _preferred(rows)
+        for r in rows:
+            if r["id"] == keep["id"]: continue
+            removed.append(r)
+            if r["who"] != "system" and any(r[f] != keep[f] for f in _RULE_FIELDS):
+                changed.append(dict(r, kept_id=keep["id"]))
+    return removed, changed, affected
+
+
+def _cleanup_duplicate_thresholds():
+    """Remove duplicate rules within each metric, organization and asset scope, auditing in the same transaction."""
+    from .. import auditrec
+    with conn() as c:
+        removed, changed, affected = _duplicate_thresholds(c)
+        if not removed: return 0
+        # Acquire the write lock, then recompute so a concurrent edit or adoption cannot be lost.
+        c.execute("UPDATE mon_thresholds SET id=id WHERE id=?", (removed[0]["id"],))
+        removed, changed, affected = _duplicate_thresholds(c)
+        if not removed: return 0
+        action = f"monitoring threshold cleanup removed {len(removed)} duplicate rules from {affected} metric scopes"
+        if changed:
+            action += "; removed user-edited rules that differed: " + json.dumps(changed, sort_keys=True, separators=(",", ":"), default=str)
+        et, oc, _ = auditrec.classify(action, "system")
+        c.execute("INSERT INTO audit(ts,who,action,event_type,outcome,src_ip,session_hash,target) VALUES(?,?,?,?,?,?,?,?)",
+                  (now(), "system", action, et, oc, "", "", "mon_thresholds"))
+        for r in removed:
+            oid, aid = r["org_id"], r["asset_id"]
+            base = (r["id"], r["metric"])
+            if oid is None and aid is None:
+                c.execute("DELETE FROM mon_thresholds WHERE id=? AND metric=? AND org_id IS NULL AND asset_id IS NULL", base)
+            elif oid is None:
+                c.execute("DELETE FROM mon_thresholds WHERE id=? AND metric=? AND org_id IS NULL AND asset_id=?", base + (aid,))
+            elif aid is None:
+                c.execute("DELETE FROM mon_thresholds WHERE id=? AND metric=? AND org_id=? AND asset_id IS NULL", base + (oid,))
+            else:
+                c.execute("DELETE FROM mon_thresholds WHERE id=? AND metric=? AND org_id=? AND asset_id=?", base + (oid, aid))
+    return len(removed)
+
+
+def _has_adopted_defaults(c):
+    """Single-team adoption moves global defaults into the default organization so its members can see and edit them."""
+    st = c.execute("SELECT v FROM settings WHERE k=?", ("default_org_id",)).fetchone()
+    if not st or not str(st[0] or "").isdigit(): return False
+    did = int(st[0])
+    orgs = c.execute("SELECT id FROM orgs").fetchall()
+    # Adding another organization stops adoption, so multi-tenant installs still get one set of global defaults.
+    if len(orgs) != 1 or orgs[0][0] != did: return False
+    return bool(c.execute("SELECT 1 FROM mon_thresholds WHERE org_id=? AND asset_id IS NULL LIMIT 1", (did,)).fetchone())
+
+
 def migrate():
     ten._ensure_col("assets", "parent_asset_id", "INTEGER")
     ten._ensure_col("ipsec_tunnels", "monitor", "INTEGER DEFAULT 0")
@@ -54,8 +127,9 @@ def migrate():
     ten._ensure_col("alerts", "repeat_count", "INTEGER DEFAULT 0")
     with conn() as c:   # device down: default is 3 consecutive failed polls (was 1, so one missed poll raised DEVICE_DOWN)
         c.execute("UPDATE mon_thresholds SET consecutive=3 WHERE metric='device_down' AND org_id IS NULL AND asset_id IS NULL AND who='system' AND consecutive=1")
+    _cleanup_duplicate_thresholds()
     with conn() as c:
-        if not c.execute("SELECT 1 FROM mon_thresholds WHERE org_id IS NULL AND asset_id IS NULL LIMIT 1").fetchone():
+        if not c.execute("SELECT 1 FROM mon_thresholds WHERE org_id IS NULL AND asset_id IS NULL LIMIT 1").fetchone() and not _has_adopted_defaults(c):
             for m, (w, cr, n) in sorted(DEFAULTS.items()):
                 c.execute("INSERT INTO mon_thresholds(metric, warn, crit, consecutive, enabled, page, who, ts) VALUES(?,?,?,?,1,?,'system',?)",
                           (m, w, cr, n, 1 if m == "device_down" else 0, now()))
@@ -73,14 +147,14 @@ def rule_for(a, metric):
     """Most specific enabled-or-disabled rule wins: device > customer > global > built-in default."""
     oid = a.get("org_id")
     _rule_queries = [
-        ("SELECT * FROM mon_thresholds WHERE metric=? AND asset_id=? ORDER BY id DESC LIMIT 1", (metric, a.get("id"))),
+        ("SELECT * FROM mon_thresholds WHERE metric=? AND asset_id=?", (metric, a.get("id"))),
     ]
     if oid is not None:
-        _rule_queries.append(("SELECT * FROM mon_thresholds WHERE metric=? AND asset_id IS NULL AND org_id=? ORDER BY id DESC LIMIT 1", (metric, oid)))
-    _rule_queries.append(("SELECT * FROM mon_thresholds WHERE metric=? AND asset_id IS NULL AND org_id IS NULL ORDER BY id DESC LIMIT 1", (metric,)))
+        _rule_queries.append(("SELECT * FROM mon_thresholds WHERE metric=? AND asset_id IS NULL AND org_id=?", (metric, oid)))
+    _rule_queries.append(("SELECT * FROM mon_thresholds WHERE metric=? AND asset_id IS NULL AND org_id IS NULL", (metric,)))
     for qsql, qargs in _rule_queries:
-        r = raw(qsql, qargs)
-        if r: return r[0]
+        r = _preferred(raw(qsql, qargs))
+        if r: return r
     w, c, n = DEFAULTS[metric]
     return dict(metric=metric, warn=w, crit=c, consecutive=n, enabled=1, page=1 if metric == "device_down" else 0, id=None)
 
@@ -513,9 +587,15 @@ def save_rule(u, metric, warn, crit, consecutive, enabled, page, org_id, asset_i
         _scope_check(u, old["org_id"], old["asset_id"])
         ex("UPDATE mon_thresholds SET metric=?, warn=?, crit=?, consecutive=?, enabled=?, page=?, who=?, ts=?, org_id=?, asset_id=? WHERE id=?", vals + (rid,))
     else:
-        dup = raw("SELECT id FROM mon_thresholds WHERE metric=? AND org_id IS ? AND asset_id IS ?", (metric, oid, aid))
+        if aid is not None:
+            # Device rules apply to the device regardless of the organization recorded on the rule.
+            dup = _preferred(raw("SELECT * FROM mon_thresholds WHERE metric=? AND asset_id=?", (metric, aid)))
+        elif oid is None:
+            dup = _preferred(raw("SELECT * FROM mon_thresholds WHERE metric=? AND org_id IS NULL AND asset_id IS NULL", (metric,)))
+        else:
+            dup = _preferred(raw("SELECT * FROM mon_thresholds WHERE metric=? AND org_id=? AND asset_id IS NULL", (metric, oid)))
         if dup:
-            rid = dup[0]["id"]; ex("UPDATE mon_thresholds SET metric=?, warn=?, crit=?, consecutive=?, enabled=?, page=?, who=?, ts=?, org_id=?, asset_id=? WHERE id=?", vals + (rid,))
+            rid = dup["id"]; ex("UPDATE mon_thresholds SET metric=?, warn=?, crit=?, consecutive=?, enabled=?, page=?, who=?, ts=?, org_id=?, asset_id=? WHERE id=?", vals + (rid,))
         else: rid = ex("INSERT INTO mon_thresholds(metric, warn, crit, consecutive, enabled, page, who, ts, org_id, asset_id) VALUES(?,?,?,?,?,?,?,?,?,?)", vals)
     audit(u, f"threshold rule #{rid} {metric} warn={w} crit={c} consecutive={n} enabled={bool(enabled)} page={bool(page)} org={oid} asset={aid}")
     return rid

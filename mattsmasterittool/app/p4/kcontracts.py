@@ -844,6 +844,7 @@ def migrate():
         ensure_nist800133_crypto_keygen_seed_audits_table()
         ensure_nist800135_protocol_kdf_audits_table()
         ensure_iso27010_interorg_sharing_audits_table()
+        ensure_nist80056c_key_establishment_kdf_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -135015,5 +135016,470 @@ def api_kcontracts_iso27010_interorg_sharing_audits(request: Request):
             render_v5140_iso27010_interorg_sharing_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-iso27010-interorg-sharing-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v51.50 GovCon / Enterprise NIST SP 800-56C Key-Derivation Methods in Key-Establishment Schemes Auditor ----------------
+NIST80056C_KEY_ESTABLISHMENT_KDF_TABLE = "k_govcon_nist80056c_key_establishment_kdf_audits"
+
+
+NIST80056C_KEY_ESTABLISHMENT_KDF_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80056c_key_establishment_kdf_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_ref TEXT,
+    program_name TEXT,
+    establishment_scheme TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    approved_kdf_method_selected INTEGER DEFAULT 1,
+    approved_prf_used INTEGER DEFAULT 1,
+    salt_context_binding_applied INTEGER DEFAULT 1,
+    derived_length_matched INTEGER DEFAULT 1,
+    purpose_separation_enforced INTEGER DEFAULT 1,
+    deprecated_kdf_retired INTEGER DEFAULT 1,
+    open_findings INTEGER DEFAULT 0,
+    last_reviewed_at TEXT,
+    status TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist80056c_key_establishment_kdf_audits_org_key
+    ON k_govcon_nist80056c_key_establishment_kdf_audits (org_id, audit_key);
+"""
+
+
+NIST80056C_KEY_ESTABLISHMENT_KDF_SCHEMES = (
+    "finite_field_dh", "elliptic_curve_ecdh", "rsa_key_transport",
+    "ml_kem_encapsulation", "hybrid_pqc_classical", "ikev2_key_agreement",
+)
+
+
+NIST80056C_KEY_ESTABLISHMENT_KDF_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST80056C_KEY_ESTABLISHMENT_KDF_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST80056C_KEY_ESTABLISHMENT_KDF_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST80056C_KEY_ESTABLISHMENT_KDF_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST80056C_KEY_ESTABLISHMENT_KDF_CONTROLS = (
+    ("KES-R01", "Approved One-Step or Two-Step (Extract-Then-Expand) Key-Derivation Method Selected for the Key-Establishment Scheme",
+     "NIST-800-56C-4"),
+    ("KES-R02", "Approved Hash, HMAC or KMAC Pseudorandom Function Used by the Key-Derivation Method",
+     "NIST-800-56C-5"),
+    ("KES-R03", "Salt, FixedInfo and Context Binding Applied to the Derived Keying Material",
+     "NIST-800-56C-6"),
+    ("KES-R04", "Extracted Shared Secret and Expanded Keying-Material Length Match the Required Output",
+     "NIST-800-56C-5.1"),
+    ("KES-R05", "Derived Keys Separated by Purpose and Not Reused Across Key-Establishment Contexts",
+     "NIST-800-56C-7"),
+    ("KES-R06", "Deprecated or Unapproved Key-Derivation Constructions Retired",
+     "NIST-800-131A"),
+    ("KES-R07", "No Open Key-Establishment Key-Derivation Findings Remain Unresolved",
+     "NIST-800-57-5"),
+    ("KES-R08", "Quarterly NIST SP 800-56C Key-Derivation Review Completed Within 90 Days and Establishment Scheme Checks",
+     "NIST-800-56C-4"),
+)
+
+
+NIST80056C_KEY_ESTABLISHMENT_KDF_CLAUSE_REFS = [
+    "NIST-800-131A",
+    "NIST-800-56C-4",
+    "NIST-800-56C-5",
+    "NIST-800-56C-5.1",
+    "NIST-800-56C-6",
+    "NIST-800-56C-7",
+    "NIST-800-57-5",
+]
+
+
+def ensure_nist80056c_key_establishment_kdf_audits_table() -> None:
+    """Create k_govcon_nist80056c_key_establishment_kdf_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST80056C_KEY_ESTABLISHMENT_KDF_SCHEMA)
+    except Exception:
+        pass
+
+
+def _kek5150_norm(v) -> str:
+    """Normalize spellings (Finite-Field-DH, At Risk, IKEv2 Key Agreement) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _kek5150_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _kek5150_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_ref, program_name, establishment_scheme, "
+        "contract_value_usd, approved_kdf_method_selected, approved_prf_used, salt_context_binding_applied, "
+        "derived_length_matched, purpose_separation_enforced, deprecated_kdf_retired, open_findings, "
+        "last_reviewed_at, status, notes, updated_at "
+        "FROM k_govcon_nist80056c_key_establishment_kdf_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _kek5150_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5150_nist80056c_key_establishment_kdf_audits(s, org_id, *, status=None, severity=None, contract_ref=None,
+                                                      establishment_scheme=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-56C key-derivation methods in key-establishment schemes posture
+    across Finite-Field-DH, Elliptic-Curve-ECDH, RSA-Key-Transport, ML-KEM-Encapsulation, Hybrid-PQC-Classical and
+    IKEv2-Key-Agreement key-establishment schemes (public framework IDs and clause references only):
+    KES-R01 approved one-step or two-step (extract-then-expand) key-derivation method selected for the key-establishment scheme (NIST-800-56C-4);
+    KES-R02 approved hash, HMAC or KMAC pseudorandom function used by the key-derivation method (NIST-800-56C-5);
+    KES-R03 salt, FixedInfo and context binding applied to the derived keying material (NIST-800-56C-6);
+    KES-R04 extracted shared secret and expanded keying-material length match the required output (NIST-800-56C-5.1);
+    KES-R05 derived keys separated by purpose and not reused across key-establishment contexts (NIST-800-56C-7);
+    KES-R06 deprecated or unapproved key-derivation constructions retired (NIST-800-131A);
+    KES-R07 no open key-establishment key-derivation findings remain unresolved (NIST-800-57-5);
+    KES-R08 quarterly NIST SP 800-56C key-derivation review completed within 90 days
+    and establishment scheme checks.
+
+    Non-compliant: any of KES-R01 through KES-R07 fails.
+    At risk: last quarterly NIST SP 800-56C key-derivation review missing or more than
+    90 days old (review_age_days > 90), or an establishment scheme outside
+    finite_field_dh/elliptic_curve_ecdh/rsa_key_transport/ml_kem_encapsulation/hybrid_pqc_classical/ikev2_key_agreement.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    The stored status column is reported as recorded_status; the scored status is computed from the controls.
+    contract_ref links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_ref, establishment_scheme and free-text search over audit key, contract ref,
+    program name, establishment scheme and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scheme_filter = _kek5150_norm(establishment_scheme)
+    if scheme_filter not in NIST80056C_KEY_ESTABLISHMENT_KDF_SCHEMES:
+        scheme_filter = ""
+    status_filter = _kek5150_norm(status)
+    if status_filter not in NIST80056C_KEY_ESTABLISHMENT_KDF_STATUSES:
+        status_filter = ""
+    severity_filter = _kek5150_norm(severity)
+    if severity_filter not in NIST80056C_KEY_ESTABLISHMENT_KDF_SEVERITIES:
+        severity_filter = ""
+    ref_filter = str(contract_ref or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _kek5150_rows(s, org_filter)
+        if rows:
+            links = _kek5150_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        cref = str(r.get("contract_ref") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scheme = _kek5150_norm(r.get("establishment_scheme"))
+        method = _kek5150_flag(r.get("approved_kdf_method_selected"), 1)
+        prf = _kek5150_flag(r.get("approved_prf_used"), 1)
+        binding = _kek5150_flag(r.get("salt_context_binding_applied"), 1)
+        length_ok = _kek5150_flag(r.get("derived_length_matched"), 1)
+        separated = _kek5150_flag(r.get("purpose_separation_enforced"), 1)
+        retired = _kek5150_flag(r.get("deprecated_kdf_retired"), 1)
+        open_n = max(0, _ci_int(r.get("open_findings"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+        recorded = _kek5150_norm(r.get("status"))
+
+        review_date = _lof_date(r.get("last_reviewed_at"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST80056C_KEY_ESTABLISHMENT_KDF_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "approved_kdf_method_not_selected": bool(method == 0),
+            "approved_prf_not_used": bool(prf == 0),
+            "salt_context_binding_not_applied": bool(binding == 0),
+            "derived_length_not_matched": bool(length_ok == 0),
+            "purpose_separation_not_enforced": bool(separated == 0),
+            "deprecated_kdf_not_retired": bool(retired == 0),
+            "open_findings_present": bool(open_n > 0),
+            "stale_kdf_review": review_stale,
+            "invalid_establishment_scheme": bool(scheme not in NIST80056C_KEY_ESTABLISHMENT_KDF_SCHEMES),
+        }
+        nc_keys = ("approved_kdf_method_not_selected", "approved_prf_not_used", "salt_context_binding_not_applied",
+                   "derived_length_not_matched", "purpose_separation_not_enforced", "deprecated_kdf_not_retired",
+                   "open_findings_present")
+        ar_keys = ("stale_kdf_review", "invalid_establishment_scheme")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "KES-R01": "fail" if flags["approved_kdf_method_not_selected"] else "pass",
+            "KES-R02": "fail" if flags["approved_prf_not_used"] else "pass",
+            "KES-R03": "fail" if flags["salt_context_binding_not_applied"] else "pass",
+            "KES-R04": "fail" if flags["derived_length_not_matched"] else "pass",
+            "KES-R05": "fail" if flags["purpose_separation_not_enforced"] else "pass",
+            "KES-R06": "fail" if flags["deprecated_kdf_not_retired"] else "pass",
+            "KES-R07": "fail" if flags["open_findings_present"] else "pass",
+            "KES-R08": ("at_risk" if (flags["stale_kdf_review"] or flags["invalid_establishment_scheme"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_ref": cref, "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["approved_kdf_method_not_selected"]:
+            add_finding("KES-R01", "critical", "KES-R01",
+                        f"{label}: approved one-step or two-step (extract-then-expand) key-derivation method is not "
+                        f"selected for the key-establishment scheme (open findings {open_n}) (NIST-800-56C-4)",
+                        "NIST-800-56C-4",
+                        "Select an approved one-step or two-step (extract-then-expand) key-derivation method for every key-establishment scheme")
+        if flags["approved_prf_not_used"]:
+            add_finding("KES-R02", "high", "KES-R02",
+                        f"{label}: approved hash, HMAC or KMAC pseudorandom function is not used by the "
+                        f"key-derivation method (NIST-800-56C-5)",
+                        "NIST-800-56C-5",
+                        "Use an approved hash, HMAC or KMAC pseudorandom function in the key-derivation method")
+        if flags["salt_context_binding_not_applied"]:
+            add_finding("KES-R03", "critical", "KES-R03",
+                        f"{label}: salt, FixedInfo and context binding are not applied to the derived keying material "
+                        f"(NIST-800-56C-6)",
+                        "NIST-800-56C-6",
+                        "Apply salt, FixedInfo and context binding to the derived keying material")
+        if flags["derived_length_not_matched"]:
+            add_finding("KES-R04", "high", "KES-R04",
+                        f"{label}: extracted shared secret and expanded keying-material length do not match the required output "
+                        f"(NIST-800-56C-5.1)",
+                        "NIST-800-56C-5.1",
+                        "Match the extracted shared secret and expanded keying-material length to the required output")
+        if flags["purpose_separation_not_enforced"]:
+            add_finding("KES-R05", "high", "KES-R05",
+                        f"{label}: derived keys are not separated by purpose or are reused across key-establishment contexts "
+                        f"(NIST-800-56C-7)",
+                        "NIST-800-56C-7",
+                        "Separate derived keys by purpose and stop reusing them across key-establishment contexts")
+        if flags["deprecated_kdf_not_retired"]:
+            add_finding("KES-R06", "high", "KES-R06",
+                        f"{label}: deprecated or unapproved key-derivation constructions are not retired "
+                        f"(NIST-800-131A)",
+                        "NIST-800-131A",
+                        "Retire every deprecated or unapproved key-derivation construction")
+        if flags["open_findings_present"]:
+            add_finding("KES-R07", "high", "KES-R07",
+                        f"{label}: {open_n} open key-establishment key-derivation findings remain unresolved "
+                        f"(NIST-800-57-5)",
+                        "NIST-800-57-5",
+                        "Close every open key-establishment key-derivation finding")
+        if flags["stale_kdf_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("KES-R08", "medium", "KES-R08",
+                        f"{label}: last quarterly NIST SP 800-56C key-derivation review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-56C-4",
+                        "Complete the quarterly NIST SP 800-56C key-derivation review at least every 90 days")
+        if flags["invalid_establishment_scheme"]:
+            add_finding("KES-R08", "medium", "KES-R08",
+                        f"{label}: establishment scheme is missing or not a recognized NIST SP 800-56C key-establishment scheme",
+                        "NIST-800-56C-4",
+                        "Set the establishment scheme to finite_field_dh, elliptic_curve_ecdh, rsa_key_transport, "
+                        "ml_kem_encapsulation, hybrid_pqc_classical or ikev2_key_agreement")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and cref:
+            linked_id = links.get(cref.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_ref": cref,
+            "program_name": name,
+            "establishment_scheme": scheme,
+            "contract_value_usd": value,
+            "approved_kdf_method_selected": method,
+            "approved_prf_used": prf,
+            "salt_context_binding_applied": binding,
+            "derived_length_matched": length_ok,
+            "purpose_separation_enforced": separated,
+            "deprecated_kdf_retired": retired,
+            "open_findings": open_n,
+            "last_reviewed_at": r.get("last_reviewed_at"),
+            "review_age_days": review_age,
+            "recorded_status": recorded,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if scheme_filter:
+        items = [x for x in items if x["establishment_scheme"] == scheme_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if ref_filter:
+        items = [x for x in items if x["contract_ref"].upper() == ref_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_ref"], x["program_name"], x["establishment_scheme"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST80056C_KEY_ESTABLISHMENT_KDF_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST80056C_KEY_ESTABLISHMENT_KDF_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_ref": ref_filter or None, "establishment_scheme": scheme_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST80056C_KEY_ESTABLISHMENT_KDF_CLAUSE_REFS),
+    }
+
+
+def render_v5150_nist80056c_key_establishment_kdf_markdown(report: dict) -> str:
+    """Render the NIST SP 800-56C key-derivation methods in key-establishment schemes audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-56C Key-Derivation Methods in Key-Establishment Schemes Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | Program | Establishment scheme | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_ref')} | {x.get('program_name')} | {x.get('establishment_scheme')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist80056c-key-establishment-kdf-audits")
+def api_kcontracts_nist80056c_key_establishment_kdf_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5150_nist80056c_key_establishment_kdf_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_ref=p.get("contract_ref") or None, establishment_scheme=p.get("establishment_scheme") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5150_nist80056c_key_establishment_kdf_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist80056c-key-establishment-kdf-audits.md"'},
         )
     return JSONResponse(report)

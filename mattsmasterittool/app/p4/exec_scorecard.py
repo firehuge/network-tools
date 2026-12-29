@@ -13802,6 +13802,146 @@ def v91_pbkdf_sectorisms_keygen_rollups(org_id=None):
     return out
 
 
+
+V92_MILESTONE = "38.5.0-beta.1"
+V92_FRAMEWORKS_ADDED = [
+    'NIST SP 800-135 Protocol-Specific Key Derivation (TLS / IKEv2 / SSH / SNMPv3 KDF) Governance programs: protocol Key Derivation Uses a FIPS-Approved SHA-256, SHA-384 or SHA-512 PRF or Hash With Zero MD5 or SHA-1, tLS Enforces RFC 7627 Extended Master Secret or TLS 1.3 Handshake Transcript Binding, iKEv2 Enforces Diffie-Hellman Perfect Forward Secrecy and the SKEYSEED Rekey Schedule, sSH Session Key Derivation Is Restricted to SHA-256 or SHA-512 Key Exchange, sNMPv3 USM Key Localization Is Restricted to SHA-256 and AES-128 or Stronger With Zero MD5 or DES, distinct Encryption, MAC and IV Keys Are Derived per Direction With Zero Cross-Protocol Reuse, no Open Protocol-Specific Key Derivation Findings Remain Unresolved, protocol Family Is Not a Legacy TLS 1.0 MD5 and SHA-1 PRF, and quarterly NIST SP 800-135 Protocol-Specific Key Derivation Governance Review Completed Within 90 Days and Protocol Family Checks',
+    'ISO/IEC 27010 Inter-Sector & Inter-Organizational Information Sharing Security programs: traffic Light Protocol TLP:RED, TLP:AMBER and TLP:GREEN Handling Rules Enforced on All Shared Artifacts, bilateral or Multilateral Information Sharing Agreement or NDA Signed and Current, participant Identity Vetting and Revocable Trust-Circle Membership Active, end-to-End Encrypted Transport and Signed Payload Integrity Enforced, pII and CUI Redaction and Source-Anonymization Check Passed Before External Release, cross-Sector Incident Notification and Escalation SLA Verified, no Open Inter-Organizational Information Sharing Findings Remain Unresolved, and quarterly ISO/IEC 27010 Inter-Organizational Information Sharing Review Completed Within 90 Days and Sharing Community Checks',
+    'NIST SP 800-56C Key-Derivation Methods in Key-Establishment Schemes programs: approved One-Step or Two-Step (Extract-Then-Expand) Key-Derivation Method Selected for the Key-Establishment Scheme, approved Hash, HMAC or KMAC Pseudorandom Function Used by the Key-Derivation Method, salt, FixedInfo and Context Binding Applied to the Derived Keying Material, extracted Shared Secret and Expanded Keying-Material Length Match the Required Output, derived Keys Separated by Purpose and Not Reused Across Key-Establishment Contexts, deprecated or Unapproved Key-Derivation Constructions Retired, no Open Key-Establishment Key-Derivation Findings Remain Unresolved, and quarterly NIST SP 800-56C Key-Derivation Review Completed Within 90 Days and Establishment Scheme Checks',
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V92_TABLES = {
+    "nist800135_protocol_kdf": "k_govcon_nist800135_protocol_kdf_audits",
+    "iso27010_interorg_sharing": "k_govcon_iso27010_interorg_sharing_audits",
+    "nist80056c_key_establishment_kdf": "k_govcon_nist80056c_key_establishment_kdf_audits",
+}
+V92_BUILDERS = {
+    "nist800135_protocol_kdf": "build_v5130_nist800135_protocol_kdf_audits",
+    "iso27010_interorg_sharing": "build_v5140_iso27010_interorg_sharing_audits",
+    "nist80056c_key_establishment_kdf": "build_v5150_nist80056c_key_establishment_kdf_audits",
+}
+V92_AUDIT_ENDPOINTS = {
+    "nist800135_protocol_kdf": "/api/v1/kcontracts/nist800135-protocol-kdf-audits",
+    "iso27010_interorg_sharing": "/api/v1/kcontracts/iso27010-interorg-sharing-audits",
+    "nist80056c_key_establishment_kdf": "/api/v1/kcontracts/nist80056c-key-establishment-kdf-audits",
+}
+# (output key, summary key, kind) per register. The v5130-v5150 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V92_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V92_CONTROL_PREFIXES = {
+    "nist800135_protocol_kdf": "PKD-",
+    "iso27010_interorg_sharing": "IOS-",
+    "nist80056c_key_establishment_kdf": "KES-",
+}
+
+
+def _v92_summary(group, org):
+    """Return the auditor summary for one v92 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V92_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v5130-v5150 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V92_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v92_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v92_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v92_protokdf_interorg_keyestab_rollups(org_id=None):
+    """Live 38.5.0-beta.1 rollups for the caller organization: NIST SP 800-135 Protocol-Specific Key Derivation (TLS / IKEv2 / SSH / SNMPv3 KDF) Governance programs; ISO/IEC 27010 Inter-Sector & Inter-Organizational Information Sharing Security programs; and NIST SP 800-56C Key-Derivation Methods in Key-Establishment Schemes programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V92_MILESTONE,
+        "cert_pack_tier": "v92",
+    }
+    blocks = {}
+    for group in V92_TABLES:
+        summ = _v92_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V92_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v5130-v5150 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v92_control_counts(summ, V92_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V92_TABLES[group]))
+        block["audit_endpoint"] = V92_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V92_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V92_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v92_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V92_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V92_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V92_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V92_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v92_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V92_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V92_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -13906,6 +14046,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v89 = v89_crypto_pii_bios_rollups(org_id)
     v90 = v90_cloudarch_telecom_lte_rollups(org_id)
     v91 = v91_pbkdf_sectorisms_keygen_rollups(org_id)
+    v92 = v92_protokdf_interorg_keyestab_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -14033,6 +14174,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v89_milestone": V89_MILESTONE,
         "v90_milestone": V90_MILESTONE,
         "v91_milestone": V91_MILESTONE,
+        "v92_milestone": V92_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -14152,6 +14294,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v89_crypto_pii_bios_rollups": v89,
         "v90_cloudarch_telecom_lte_rollups": v90,
         "v91_pbkdf_sectorisms_keygen_rollups": v91,
+        "v92_protokdf_interorg_keyestab_rollups": v92,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -15049,6 +15192,11 @@ def render_certification_pack_markdown(rep):
          (("nist800132_pbkdf_key_stretch", "NIST SP 800-132 password-based key derivation (PBKDF2 / Argon2id) and key-stretching governance"),
           ("iso27009_sector_isms_profile", "ISO/IEC 27009 sector-specific ISMS controls and domain profile governance"),
           ("nist800133_crypto_keygen_seed", "NIST SP 800-133 cryptographic key generation and seed-entropy assurance"))),
+        ("v92", "v92_protokdf_interorg_keyestab_rollups",
+         "NIST SP 800-135 Protocol-Specific Key Derivation (TLS / IKEv2 / SSH / SNMPv3 KDF) Governance, ISO/IEC 27010 Inter-Sector & Inter-Organizational Information Sharing Security & NIST SP 800-56C Key-Derivation Methods in Key-Establishment Schemes Rollup",
+         (("nist800135_protocol_kdf", "NIST SP 800-135 protocol-specific key derivation (TLS / IKEv2 / SSH / SNMPv3 KDF) governance"),
+          ("iso27010_interorg_sharing", "ISO/IEC 27010 inter-sector & inter-organizational information sharing security"),
+          ("nist80056c_key_establishment_kdf", "NIST SP 800-56C key-derivation methods in key-establishment schemes"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

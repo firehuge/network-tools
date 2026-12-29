@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [40.3.0-beta.1] - 2026-12-28
+
+### Highlights
+- **Fixed monitoring thresholds after a restart:**
+  - Custom alert limits no longer revert to defaults after a restart. MMIT now keeps one set of default monitoring thresholds, removes duplicate rules left by earlier restarts, keeps the most recent rule a user edited, and records the cleanup in the audit log.
+- **GovCon key establishment auditor:**
+  - Added the NIST SP 800-56C auditor for key-derivation methods in key-establishment schemes, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v92:**
+  - Added Enterprise Certification Pack v92, rolling up the NIST SP 800-135 protocol-specific key derivation, ISO/IEC 27010 inter-organizational information sharing, and NIST SP 800-56C key establishment programs.
+- **User guide:**
+  - Added vendor-specific device instructions and expanded the FAQ.
+
 ## [40.2.0-beta.1] - 2026-12-28
 
 ### Highlights

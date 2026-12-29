@@ -19,6 +19,7 @@ Usage: python scripts/build_user_guide.py [--out PATH]
 """
 import argparse
 import ast
+import fnmatch
 import html
 import os
 import re
@@ -121,11 +122,19 @@ AREA_ORDER = [
 
 
 def module_index_markdown():
-    # Public releases omit the held-back Cisco router connector, and drop any
-    # MODULES name whose app/p4 file is absent. Describe the public module list.
+    # Public releases omit modules whose files are held back from release archives,
+    # and drop any MODULES name whose app/p4 file is absent. Describe the public module list.
+    archive_src = (ROOT / "scripts" / "check_release_archives.py").read_text(encoding="utf-8")
+    held = []
+    for node in ast.parse(archive_src).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "FORBIDDEN_GLOBS" for t in node.targets):
+            held = [pattern for kind, pattern in ast.literal_eval(node.value) if kind == "held-back"]
+    if not held:
+        raise SystemExit("Held-back module list not found in scripts/check_release_archives.py")
     mods = [
         m for m in read_modules()
-        if m != "iosxe" and (ROOT / "app" / "p4" / f"{m}.py").is_file()
+        if not any(fnmatch.fnmatch(f"app/p4/{m}.py", pattern) for pattern in held)
+        and (ROOT / "app" / "p4" / f"{m}.py").is_file()
     ]
     groups = {}
     for m in mods:
