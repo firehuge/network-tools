@@ -123,6 +123,9 @@
     "paat/tests/test_updates_paat.py"
   ],
   "allow_terms_in_paths": {
+    "srx-config-studio/": [
+      "firehuge"
+    ],
     "mattsmasterittool/": [
       "matt",
       "firehuge"

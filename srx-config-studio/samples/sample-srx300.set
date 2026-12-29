@@ -1,0 +1,208 @@
+## Synthetic sample configuration: documentation addresses and made-up secrets only
+set version 21.4R3-S5.4
+set groups node0 system host-name SRX300-LAB-N0
+set groups node0 interfaces fxp0 unit 0 family inet address 192.0.2.131/25
+set groups node1 system host-name SRX300-LAB-N1
+set groups node1 interfaces fxp0 unit 0 family inet address 192.0.2.132/25
+annotate groups baseline "baseline services applied to every node"
+set groups baseline system services ssh
+set groups baseline system services netconf ssh
+set groups baseline system ntp server 192.0.2.200
+set apply-groups node0
+set apply-groups node1
+set apply-groups baseline
+set system root-authentication encrypted-password "$6$FAKESALT$FAKE-ROOT-HASH-NOT-REAL"
+set system time-zone America/Chicago
+set system name-server 192.0.2.185
+set system name-server 203.0.113.53
+set system login class noc-readonly permissions view
+set system login class noc-readonly permissions view-configuration
+set system login user sample-admin uid 2001
+set system login user sample-admin class super-user
+set system login user sample-admin authentication encrypted-password "$6$FAKESALT$FAKE-USER-HASH-NOT-REAL"
+set system login user nocview uid 2005
+set system login user nocview class noc-readonly
+set system services ssh root-login deny
+set system services web-management https system-generated-certificate
+set system services dhcp-local-server group TRUST-POOL interface irb.10
+set system services dhcp-local-server group GUEST-POOL interface irb.20
+set system services dhcp-local-server group CONTRACTOR-POOL interface irb.30
+set system syslog host 192.0.2.130 any any
+set system syslog file messages any notice
+set system syslog file messages authorization info
+set system ntp server 203.0.113.123
+set interfaces ge-0/0/0 description "ISP uplink (primary)"
+set interfaces ge-0/0/0 unit 0 family inet address 203.0.113.2/29
+set interfaces ge-0/0/1 unit 0 family ethernet-switching interface-mode access
+set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members trust-vlan
+set interfaces ge-0/0/2 unit 0 family ethernet-switching interface-mode access
+set interfaces ge-0/0/2 unit 0 family ethernet-switching vlan members trust-vlan
+set interfaces ge-0/0/3 description "guest wireless AP"
+set interfaces ge-0/0/3 unit 0 family ethernet-switching interface-mode access
+set interfaces ge-0/0/3 unit 0 family ethernet-switching vlan members guest-vlan
+set interfaces ge-0/0/4 description "contractor ports"
+set interfaces ge-0/0/4 unit 0 family ethernet-switching interface-mode access
+set interfaces ge-0/0/4 unit 0 family ethernet-switching vlan members contractor-vlan
+set interfaces irb unit 10 description "trust LAN gateway"
+set interfaces irb unit 10 family inet address 192.0.2.1/25
+set interfaces irb unit 20 description "guest gateway"
+set interfaces irb unit 20 family inet address 198.51.100.1/26
+set interfaces irb unit 30 description "contractor gateway"
+set interfaces irb unit 30 family inet address 198.51.100.65/26
+set interfaces st0 unit 0 description "VPN to HQ"
+set interfaces st0 unit 0 family inet
+set interfaces lo0 unit 0 family inet address 192.0.2.129/32
+set snmp location "Example site rack 4"
+set snmp contact noc@example.com
+set snmp community FAKE-SNMP-COMMUNITY authorization read-only
+set routing-options static route 0.0.0.0/0 next-hop 203.0.113.1
+set routing-options static route 198.51.100.128/25 next-hop st0.0
+set routing-options static route 203.0.113.64/26 next-hop 203.0.113.1
+set routing-options static route 203.0.113.64/26 preference 200
+set routing-instances GUEST-VR instance-type virtual-router
+set routing-instances GUEST-VR interface irb.20
+set routing-instances GUEST-VR routing-options static route 0.0.0.0/0 next-hop 198.51.100.62
+set security ike proposal IKE-HQ authentication-method pre-shared-keys
+set security ike proposal IKE-HQ dh-group group14
+set security ike proposal IKE-HQ authentication-algorithm sha-256
+set security ike proposal IKE-HQ encryption-algorithm aes-256-cbc
+set security ike proposal IKE-HQ lifetime-seconds 28800
+set security ike policy IKE-POL-HQ proposals IKE-HQ
+set security ike policy IKE-POL-HQ pre-shared-key ascii-text "$9$FAKE-VPN-PRESHARED-KEY-NOT-REAL"
+set security ike gateway GW-HQ ike-policy IKE-POL-HQ
+set security ike gateway GW-HQ address 203.0.113.200
+set security ike gateway GW-HQ external-interface ge-0/0/0.0
+set security ike gateway GW-HQ version v2-only
+set security ipsec proposal IPSEC-HQ protocol esp
+set security ipsec proposal IPSEC-HQ encryption-algorithm aes-256-gcm
+set security ipsec proposal IPSEC-HQ lifetime-seconds 3600
+set security ipsec policy IPSEC-POL-HQ perfect-forward-secrecy keys group14
+set security ipsec policy IPSEC-POL-HQ proposals IPSEC-HQ
+set security ipsec vpn VPN-HQ bind-interface st0.0
+set security ipsec vpn VPN-HQ ike gateway GW-HQ
+set security ipsec vpn VPN-HQ ike ipsec-policy IPSEC-POL-HQ
+set security ipsec vpn VPN-HQ establish-tunnels immediately
+set security screen ids-option untrust-screen icmp ping-death
+set security screen ids-option untrust-screen ip source-route-option
+set security screen ids-option untrust-screen ip tear-drop
+set security screen ids-option untrust-screen tcp syn-flood alarm-threshold 1024
+set security screen ids-option untrust-screen tcp syn-flood attack-threshold 200
+set security screen ids-option untrust-screen tcp land
+set security nat source rule-set trust-to-untrust from zone trust
+set security nat source rule-set trust-to-untrust to zone untrust
+set security nat source rule-set trust-to-untrust rule trust-internet match source-address 0.0.0.0/0
+set security nat source rule-set trust-to-untrust rule trust-internet then source-nat interface
+set security nat source rule-set guest-to-untrust from zone guest
+set security nat source rule-set guest-to-untrust to zone untrust
+set security nat source rule-set guest-to-untrust rule guest-internet match source-address 198.51.100.0/26
+set security nat source rule-set guest-to-untrust rule guest-internet then source-nat interface
+set security nat destination pool WEB-POOL address 192.0.2.20/32 port 443
+set security nat destination rule-set inbound-web from zone untrust
+set security nat destination rule-set inbound-web rule web-https match destination-address 203.0.113.3/32
+set security nat destination rule-set inbound-web rule web-https match destination-port 443
+set security nat destination rule-set inbound-web rule web-https then destination-nat pool WEB-POOL
+set security nat static rule-set static-in from zone untrust
+set security nat static rule-set static-in rule mail-static match destination-address 203.0.113.4/32
+set security nat static rule-set static-in rule mail-static then static-nat prefix 192.0.2.21/32
+set security nat proxy-arp interface ge-0/0/0.0 address 203.0.113.3/32
+set security nat proxy-arp interface ge-0/0/0.0 address 203.0.113.4/32
+set security policies from-zone trust to-zone untrust policy trust-web description "Users browsing the web"
+set security policies from-zone trust to-zone untrust policy trust-web match source-address TRUST-NET
+set security policies from-zone trust to-zone untrust policy trust-web match destination-address any
+set security policies from-zone trust to-zone untrust policy trust-web match application junos-http
+set security policies from-zone trust to-zone untrust policy trust-web match application junos-https
+set security policies from-zone trust to-zone untrust policy trust-web match application junos-dns-udp
+set security policies from-zone trust to-zone untrust policy trust-web then permit
+set security policies from-zone trust to-zone untrust policy trust-web then log session-close
+set security policies from-zone trust to-zone untrust policy trust-block-telnet match source-address any
+set security policies from-zone trust to-zone untrust policy trust-block-telnet match destination-address any
+set security policies from-zone trust to-zone untrust policy trust-block-telnet match application junos-telnet
+set security policies from-zone trust to-zone untrust policy trust-block-telnet then deny
+set security policies from-zone trust to-zone untrust policy trust-block-telnet then log session-init
+annotate security policies from-zone trust to-zone untrust policy old-ftp "temporary exception for the migration weekend"
+deactivate security policies from-zone trust to-zone untrust policy old-ftp
+set security policies from-zone trust to-zone untrust policy old-ftp match source-address any
+set security policies from-zone trust to-zone untrust policy old-ftp match destination-address any
+set security policies from-zone trust to-zone untrust policy old-ftp match application junos-ftp
+set security policies from-zone trust to-zone untrust policy old-ftp then permit
+set security policies from-zone trust to-zone vpn policy trust-to-hq match source-address TRUST-NET
+set security policies from-zone trust to-zone vpn policy trust-to-hq match destination-address HQ-NET
+set security policies from-zone trust to-zone vpn policy trust-to-hq match application any
+set security policies from-zone trust to-zone vpn policy trust-to-hq then permit
+set security policies from-zone vpn to-zone trust policy hq-to-trust match source-address HQ-NET
+set security policies from-zone vpn to-zone trust policy hq-to-trust match destination-address TRUST-NET
+set security policies from-zone vpn to-zone trust policy hq-to-trust match application any
+set security policies from-zone vpn to-zone trust policy hq-to-trust then permit
+set security policies from-zone guest to-zone untrust policy guest-internet match source-address GUEST-NET
+set security policies from-zone guest to-zone untrust policy guest-internet match destination-address any
+set security policies from-zone guest to-zone untrust policy guest-internet match application GUEST-APPS
+set security policies from-zone guest to-zone untrust policy guest-internet then permit
+set security policies from-zone guest to-zone untrust policy guest-internet then log session-init
+set security policies from-zone guest to-zone untrust policy guest-internet then log session-close
+set security policies from-zone guest to-zone trust policy guest-to-trust-deny match source-address any
+set security policies from-zone guest to-zone trust policy guest-to-trust-deny match destination-address any
+set security policies from-zone guest to-zone trust policy guest-to-trust-deny match application any
+set security policies from-zone guest to-zone trust policy guest-to-trust-deny then deny
+set security policies from-zone guest to-zone trust policy guest-to-trust-deny then log session-init
+set security policies from-zone contractor to-zone untrust policy contractor-web match source-address CONTRACTOR-NET
+set security policies from-zone contractor to-zone untrust policy contractor-web match destination-address any
+set security policies from-zone contractor to-zone untrust policy contractor-web match application WEB-APPS
+set security policies from-zone contractor to-zone untrust policy contractor-web then permit
+set security policies from-zone contractor to-zone untrust policy contractor-web scheduler-name BUSINESS-HOURS
+set security policies from-zone untrust to-zone trust policy web-in match source-address any
+set security policies from-zone untrust to-zone trust policy web-in match destination-address WEB-SERVER
+set security policies from-zone untrust to-zone trust policy web-in match application junos-https
+set security policies from-zone untrust to-zone trust policy web-in then permit
+set security policies from-zone untrust to-zone trust policy missing-object match source-address any
+set security policies from-zone untrust to-zone trust policy missing-object match destination-address OLD-SERVER
+set security policies from-zone untrust to-zone trust policy missing-object match application any
+set security policies from-zone untrust to-zone trust policy missing-object then permit
+set security policies global policy global-deny-all match source-address any
+set security policies global policy global-deny-all match destination-address any
+set security policies global policy global-deny-all match application any
+set security policies global policy global-deny-all then deny
+set security policies global policy global-deny-all then log session-init
+set security policies default-policy deny-all
+set security zones security-zone untrust screen untrust-screen
+set security zones security-zone untrust host-inbound-traffic system-services ike
+set security zones security-zone untrust host-inbound-traffic system-services ping
+set security zones security-zone untrust interfaces ge-0/0/0.0
+set security zones security-zone trust host-inbound-traffic system-services all
+set security zones security-zone trust host-inbound-traffic protocols all
+set security zones security-zone trust interfaces irb.10
+set security zones security-zone trust interfaces lo0.0
+set security zones security-zone trust address-book address TRUST-NET 192.0.2.0/25
+set security zones security-zone trust address-book address WEB-SERVER 192.0.2.20/32
+set security zones security-zone trust address-book address MAIL-SERVER 192.0.2.21/32
+set security zones security-zone trust address-book address HQ-NET 198.51.100.128/25
+set security zones security-zone trust address-book address-set TRUST-AND-HQ address TRUST-NET
+set security zones security-zone trust address-book address-set TRUST-AND-HQ address HQ-NET
+set security zones security-zone guest interfaces irb.20
+set security zones security-zone guest address-book address GUEST-NET 198.51.100.0/26
+set security zones security-zone contractor interfaces irb.30
+set security zones security-zone contractor address-book address CONTRACTOR-NET 198.51.100.64/26
+set security zones security-zone vpn interfaces st0.0
+set applications application APP-HTTPS-ALT protocol tcp
+set applications application APP-HTTPS-ALT destination-port 8443
+set applications application-set WEB-APPS application junos-http
+set applications application-set WEB-APPS application junos-https
+set applications application-set WEB-APPS application APP-HTTPS-ALT
+set applications application-set GUEST-APPS application-set WEB-APPS
+set applications application-set GUEST-APPS application junos-dns-udp
+set schedulers scheduler BUSINESS-HOURS daily start-time 08:00:00 stop-time 18:00:00
+set access address-assignment pool TRUST-POOL family inet network 192.0.2.0/25
+set access address-assignment pool TRUST-POOL family inet range TRUST-RANGE low 192.0.2.40
+set access address-assignment pool TRUST-POOL family inet range TRUST-RANGE high 192.0.2.120
+set access address-assignment pool TRUST-POOL family inet dhcp-attributes router 192.0.2.1
+set access address-assignment pool TRUST-POOL family inet dhcp-attributes domain-name lab.example.com
+set access address-assignment pool TRUST-POOL family inet dhcp-attributes name-server 192.0.2.185
+set access address-assignment pool GUEST-POOL family inet network 198.51.100.0/26
+set access address-assignment pool GUEST-POOL family inet range GUEST-RANGE low 198.51.100.10
+set access address-assignment pool GUEST-POOL family inet range GUEST-RANGE high 198.51.100.50
+set access address-assignment pool CONTRACTOR-POOL family inet network 198.51.100.64/26
+set vlans trust-vlan vlan-id 10
+set vlans trust-vlan l3-interface irb.10
+set vlans guest-vlan vlan-id 20
+set vlans guest-vlan l3-interface irb.20
+set vlans contractor-vlan vlan-id 30
+set vlans contractor-vlan l3-interface irb.30

@@ -1,0 +1,16 @@
+{
+  "name": "srx-config-studio",
+  "version": "0.2.0-beta.1",
+  "buildDate": "2026-12-29",
+  "description": "Offline, single-file viewer and editor for Juniper SRX configurations (Public Beta)",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "python3 src/assemble.py",
+    "test": "python3 src/assemble.py && node tests/run.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.55.0"
+  }
+}
