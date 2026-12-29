@@ -10,7 +10,8 @@
 # Verify (users, from the download folder, after unpacking the .tar.gz):
 #   sha256sum -c --ignore-missing SHA256SUMS.txt ; sha256sum -c --ignore-missing SHA256SUMS
 #   python3 mattsmasterittool-<version>/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
-#   (SHA256SUMS.txt = bundle .tar.gz/.zip + public key; signed SHA256SUMS = mmit-src + release.json + public key)
+#   (SHA256SUMS and SHA256SUMS.txt are identical: both installer archives, mmit-src, SBOM, OpenAPI json, release.json
+#   and the public key in a signed build. Signature files and the checksum files themselves are not listed.)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SIGN=0; [ "$#" -gt 0 ] && [ "$1" = "--sign" ] && SIGN=1
@@ -81,10 +82,21 @@ tar -C "$STAGE" --owner=0 --group=0 --sort=name -czf "$OUT/mattsmasterittool-$VE
 (cd "$STAGE" && python3 -c "import shutil,sys; shutil.make_archive(sys.argv[1], 'zip', '.', sys.argv[2])" "$ABS/mattsmasterittool-$VERSION" "mattsmasterittool-$VERSION")
 cp install/keys/mmit-release-ed25519.pub "$OUT/"
 python3 scripts/gen_sbom.py --output "$OUT/mmit-$VERSION.cdx.json" --version "$VERSION" --git-sha "$SHA" --build-date "$DATE" --dep-check
-(cd "$OUT" && sha256sum $(ls | grep -v '^SHA256SUMS') > SHA256SUMS.txt && sha256sum -c --quiet SHA256SUMS.txt)
+(
+  cd "$OUT"
+  list=$(ls | grep -v '^SHA256SUMS' | grep -v '\.sig$')
+  sha256sum $list > SHA256SUMS
+  cp SHA256SUMS SHA256SUMS.txt
+  sha256sum -c --quiet SHA256SUMS
+)
 if [ "$SIGN" = 1 ]; then
-  MMIT_PUBLIC_TREE="$PUBLIC_TREE" scripts/release.sh
-  cp dist/release/"$VERSION"/* "$OUT/"
+  REL_OUT=dist/release/"$VERSION"
+  if [ -n "${MMIT_RELEASE_OUT_DIR-}" ]; then REL_OUT="$MMIT_RELEASE_OUT_DIR"; fi
+  MMIT_PUBLIC_TREE="$PUBLIC_TREE" MMIT_INSTALLER_DIR="$ABS" scripts/release.sh
+  cp "$REL_OUT"/* "$OUT"/
+  python3 scripts/sign_sums.py verify --pubfile install/keys/mmit-release-ed25519.pub "$OUT/SHA256SUMS" "$OUT/SHA256SUMS.sig"
+  cmp -s "$OUT/SHA256SUMS" "$OUT/SHA256SUMS.txt" || { echo "SHA256SUMS.txt differs from SHA256SUMS" >&2; exit 1; }
+  (cd "$OUT" && sha256sum -c --quiet SHA256SUMS)
 fi
 
 CHECK_ARGS=("$OUT" --version "$VERSION")

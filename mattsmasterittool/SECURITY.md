@@ -30,11 +30,11 @@ We consider good-faith security research conducted against your own self-hosted 
 
 ## SBOM and release verification
 
-Each signed public release attaches a CycloneDX 1.5 SBOM (`mmit-<version>.cdx.json`), a detached Ed25519 signature (`mmit-<version>.cdx.json.sig`), and a signed `SHA256SUMS` / `SHA256SUMS.sig` manifest. Verify both with the pinned public key:
+Each signed public release attaches a CycloneDX 1.5 SBOM (`mmit-<version>.cdx.json`), a detached Ed25519 signature (`mmit-<version>.cdx.json.sig`), and a signed `SHA256SUMS` / `SHA256SUMS.sig` manifest. The signed manifest covers both installer archives (`.tar.gz` and `.zip`), `mmit-src`, the SBOM, the OpenAPI document, `release.json` and the public key; `SHA256SUMS.txt` is an identical copy kept for compatibility. Verify both with the pinned public key:
 
 ```bash
-sha256sum -c --ignore-missing SHA256SUMS
 python3 scripts/sign_sums.py verify --pubfile mmit-release-ed25519.pub SHA256SUMS SHA256SUMS.sig
+sha256sum -c --ignore-missing SHA256SUMS
 python3 scripts/sign_sums.py verify --pubfile mmit-release-ed25519.pub mmit-<version>.cdx.json mmit-<version>.cdx.json.sig
 ```
 

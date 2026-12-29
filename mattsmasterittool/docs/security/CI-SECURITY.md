@@ -60,8 +60,10 @@ At the time of writing, pip-audit and Trivy (all severities) reported no vulnera
 
 The release build refuses to continue unless `VERSION`, `app/meta.py` (`APP_VERSION`), `README.md` and the
 `CHANGELOG.md` release heading agree, the working tree is clean and the public scrub audit passes. It then generates
-the CycloneDX 1.5 SBOM with `scripts/gen_sbom.py --dep-check`, writes `SHA256SUMS.txt`, and (with `--sign`) the
-Ed25519-signed `SHA256SUMS` / `SHA256SUMS.sig`.
+the CycloneDX 1.5 SBOM with `scripts/gen_sbom.py --dep-check`, writes `SHA256SUMS`, and (with `--sign`) the
+Ed25519-signed `SHA256SUMS` / `SHA256SUMS.sig`. The signed list covers both installer archives, `mmit-src`, the SBOM,
+the OpenAPI document, `release.json` and the public key. It excludes signature files and the checksum files themselves.
+`SHA256SUMS.txt` is an identical copy kept for compatibility.
 
 ## SLSA build provenance (`release-provenance.yml`)
 

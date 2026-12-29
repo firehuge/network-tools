@@ -70,14 +70,13 @@ It creates a virtual environment and a Scheduled Task that starts MMIT at boot a
 ### Get the latest version and verify it
 
 - **Get the latest version:** <https://github.com/firehuge/network-tools/tree/main/mattsmasterittool>
-- Releases are tagged `mmit-v<version>` on [network-tools Releases](https://github.com/firehuge/network-tools/releases) with the source bundle (`.tar.gz` and `.zip`), `SHA256SUMS.txt`, signed `SHA256SUMS` + `SHA256SUMS.sig`, and a signed CycloneDX 1.5 SBOM (`mmit-<version>.cdx.json` + `.sig`).
+- Releases are tagged `mmit-v<version>` on [network-tools Releases](https://github.com/firehuge/network-tools/releases) with the installer bundle (`mattsmasterittool-<version>.tar.gz` and `.zip`), the update source (`mmit-src-<version>.tar.gz`), `SHA256SUMS.txt`, signed `SHA256SUMS` + `SHA256SUMS.sig`, and a signed CycloneDX 1.5 SBOM (`mmit-<version>.cdx.json` + `.sig`). The signed `SHA256SUMS` lists both installer archives, the update source, the SBOM, the OpenAPI document, `release.json` and the public key. `SHA256SUMS.txt` is an identical copy kept for compatibility.
 - Verify before installing:
 
 ```bash
 tar -xzf mattsmasterittool-0.90.0-beta.1.tar.gz     # unpacks mattsmasterittool-0.90.0-beta.1/ (holds scripts/sign_sums.py)
-sha256sum -c --ignore-missing SHA256SUMS.txt        # every file you downloaded must say OK
-sha256sum -c --ignore-missing SHA256SUMS            # same check against the signed list
 python3 mattsmasterittool-0.90.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
+sha256sum -c --ignore-missing SHA256SUMS            # verify the installer and every other downloaded file against the signed list
 python3 mattsmasterittool-0.90.0-beta.1/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify mmit-0.90.0-beta.1.cdx.json mmit-0.90.0-beta.1.cdx.json.sig
 ```
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build an MMIT release the "Check for updates" button accepts, into dist/release/<version>/:
-#   mmit-src-<v>.tar.gz, release.json, SHA256SUMS (every file) and SHA256SUMS.sig (Ed25519, checked against the key pinned
-#   in app/updates.py; an unsigned release is refused by the button).
+#   mmit-src-<v>.tar.gz, release.json, SHA256SUMS (every distributable asset) and SHA256SUMS.sig (Ed25519, checked against the key pinned
+#   in app/updates.py; an unsigned release is refused by the button). SHA256SUMS.txt is an identical copy for compatibility.
+#   MMIT_INSTALLER_DIR (set by scripts/build_beta_release.sh) adds both installer archives before the manifest is signed.
 #   [MMIT_PUBLIC_TREE=/path/to/network-tools/mattsmasterittool] \
 #     MMIT_RELEASE_KEY=release-ed25519.pem MMIT_RELEASE_KEY_PASSFILE=pass scripts/release.sh
 # Then attach every file to an mmit-v<version> release (repo set by MMIT_UPDATE_REPO on the servers; default
@@ -98,7 +99,19 @@ import json, sys
 p, v, sha, d = sys.argv[1:]
 json.dump({"name": "mmit", "version": v, "git_sha": sha, "build_date": d, "prerelease": "-" in v, "sbom": f"mmit-{v}.cdx.json"}, open(p, "w"), indent=2)
 PY
-(cd "$OUT" && sha256sum $(ls | grep -v '^SHA256SUMS') > SHA256SUMS)
+if [ -n "${MMIT_INSTALLER_DIR-}" ]; then
+  for f in "mattsmasterittool-$VERSION.tar.gz" "mattsmasterittool-$VERSION.zip"; do
+    [ -f "$MMIT_INSTALLER_DIR/$f" ] || { echo "missing installer archive: $MMIT_INSTALLER_DIR/$f" >&2; exit 1; }
+    cp "$MMIT_INSTALLER_DIR/$f" "$OUT/$f"
+  done
+fi
+(
+  cd "$OUT"
+  list=$(ls | grep -v '^SHA256SUMS' | grep -v '\.sig$')
+  sha256sum $list > SHA256SUMS
+  cp SHA256SUMS SHA256SUMS.txt
+  sha256sum -c --quiet SHA256SUMS
+)
 RELEASE_KEY_PASSFILE="${MMIT_RELEASE_KEY_PASSFILE:-}" python3 scripts/sign_sums.py sign --key "$MMIT_RELEASE_KEY" "$OUT/SHA256SUMS"
 python3 scripts/sign_sums.py verify --pubfile install/keys/mmit-release-ed25519.pub "$OUT/SHA256SUMS" "$OUT/SHA256SUMS.sig"
 (cd "$OUT" && sha256sum -c --quiet SHA256SUMS)
