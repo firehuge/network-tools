@@ -94,5 +94,5 @@ full set-format file into the candidate; it does not remove settings missing fro
 
 ## License and disclaimer
 
-[Apache License 2.0](../LICENSE). Provided AS IS, without warranty. See [LEGAL.md](../LEGAL.md).
+[Apache License 2.0](https://github.com/firehuge/network-tools/blob/main/LICENSE). Provided AS IS, without warranty. See [LEGAL.md](https://github.com/firehuge/network-tools/blob/main/LEGAL.md).
 This is an independent tool, not affiliated with or endorsed by Juniper Networks. Juniper Networks and Junos are trademarks of Juniper Networks, Inc.
