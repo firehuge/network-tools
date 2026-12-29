@@ -838,6 +838,7 @@ def migrate():
         ensure_nist800155_bios_integrity_meas_audits_table()
         ensure_nist800146_cloud_arch_model_audits_table()
         ensure_iso27011_telecom_isms_audits_table()
+        ensure_nist800187_lte_cellular_core_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -132112,5 +132113,492 @@ def api_kcontracts_iso27011_telecom_isms_audits(request: Request):
             render_v5060_iso27011_telecom_isms_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-iso27011-telecom-isms-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v50.70 GovCon / Enterprise NIST SP 800-187 LTE Cellular Core & eNodeB Radio-Access Security Auditor ----------------
+NIST800187_LTE_CELLULAR_CORE_TABLE = "k_govcon_nist800187_lte_cellular_core_audits"
+
+
+NIST800187_LTE_CELLULAR_CORE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800187_lte_cellular_core_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    eps_aka_mutual_usim_auth_enforced INTEGER DEFAULT 1,
+    enodeb_s1_x2_ipsec_tunnel_verified INTEGER DEFAULT 1,
+    nas_rrc_eea2_eia2_cipher_enforced INTEGER DEFAULT 1,
+    hss_mme_diameter_tls_ipsec_secured INTEGER DEFAULT 1,
+    rogue_enodeb_imsi_catcher_monitored INTEGER DEFAULT 1,
+    enodeb_physical_tamper_secure_boot_active INTEGER DEFAULT 1,
+    pgw_sgw_gtpu_tunnel_filtered INTEGER DEFAULT 1,
+    roaming_ipx_signaling_firewall_audited INTEGER DEFAULT 1,
+    enodeb_site_count REAL NOT NULL DEFAULT 0,
+    epc_gateway_count REAL NOT NULL DEFAULT 0,
+    last_lte_sec_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800187_lte_cellular_core_audits_org_key
+    ON k_govcon_nist800187_lte_cellular_core_audits (org_id, audit_key);
+"""
+
+
+NIST800187_LTE_CELLULAR_CORE_SYSTEM_TYPES = (
+    "federal_civilian_lte_cellular_core", "defense_mission_lte_cellular_core",
+    "enterprise_corporate_lte_cellular_core", "healthcare_clinical_lte_cellular_core",
+    "contractor_shared_service_lte_cellular_core",
+)
+
+
+NIST800187_LTE_CELLULAR_CORE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800187_LTE_CELLULAR_CORE_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800187_LTE_CELLULAR_CORE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800187_LTE_CELLULAR_CORE_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800187_LTE_CELLULAR_CORE_CONTROLS = (
+    ("LTE-R01", "LTE UEs and Evolved Packet Core (EPC) Enforce EPS-AKA Mutual USIM Key Verification with Zero 2G/3G Fallback per NIST SP 800-187",
+     "NIST-800-187-S3"),
+    ("LTE-R02", "All eNodeB S1-MME, S1-U, and X2 Backhaul Links Traverse IKEv2/IPsec Security Gateways with X.509 Device Certs",
+     "NIST-800-53-SC-8"),
+    ("LTE-R03", "Non-Access Stratum (NAS) and RRC Signaling Enforce 128-EEA2/128-EIA2 AES Encryption and Integrity, Banning EEA0 Null Ciphers",
+     "3GPP-TS-33.401"),
+    ("LTE-R04", "S6a Diameter Signaling Between MME and HSS Runs over TLS/IPsec with Strict Peer Allowlists",
+     "3GPP-TS-33.210"),
+    ("LTE-R05", "RF Spectrum Sensors and RAN Analytics Monitor for Rogue eNodeBs, IMSI Catchers, and Paging-Channel Spoofing",
+     "NIST-800-187-S4"),
+    ("LTE-R06", "Outdoor and Campus eNodeB Enclosures Enforce Tamper Detection, Hardware Secure Boot, and Signed Firmware",
+     "NIST-800-53-IA-3"),
+    ("LTE-R07", "S-GW and P-GW Interfaces Enforce GTP-U/GTP-C Source Filtering and Subscriber Traffic Isolation from OAM Networks",
+     "GSMA-FS.19"),
+    ("LTE-R08", "Inter-Carrier S8/S6a Roaming Links Pass Through Diameter Signaling Firewalls with Quarterly Policy Audits",
+     "NIST-800-187-S5"),
+    ("LTE-R09", "Quarterly NIST SP 800-187 LTE Cellular Core and eNodeB Radio-Access Security Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-187-S5"),
+)
+
+
+NIST800187_LTE_CELLULAR_CORE_CLAUSE_REFS = [
+    "NIST-800-187-S3",
+    "NIST-800-187-S4",
+    "NIST-800-187-S5",
+    "3GPP-TS-33.401",
+    "3GPP-TS-33.210",
+    "GSMA-FS.19",
+    "NIST-800-53-SC-8",
+    "NIST-800-53-IA-3",
+]
+
+
+
+def ensure_nist800187_lte_cellular_core_audits_table() -> None:
+    """Create k_govcon_nist800187_lte_cellular_core_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800187_LTE_CELLULAR_CORE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _lte5070_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Lte-Cellular-Core, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _lte5070_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _lte5070_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, eps_aka_mutual_usim_auth_enforced, enodeb_s1_x2_ipsec_tunnel_verified, nas_rrc_eea2_eia2_cipher_enforced, "
+        "hss_mme_diameter_tls_ipsec_secured, rogue_enodeb_imsi_catcher_monitored, enodeb_physical_tamper_secure_boot_active, "
+        "pgw_sgw_gtpu_tunnel_filtered, roaming_ipx_signaling_firewall_audited, enodeb_site_count, epc_gateway_count, "
+        "last_lte_sec_review_date, notes, updated_at "
+        "FROM k_govcon_nist800187_lte_cellular_core_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _lte5070_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5070_nist800187_lte_cellular_core_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-187 LTE cellular core and eNodeB radio-access security posture across
+    federal civilian LTE cellular core, defense mission LTE cellular core, enterprise corporate LTE cellular core, healthcare clinical
+    LTE cellular core and contractor shared service LTE cellular core system types for NIST SP 800-187 LTE security guidance,
+    3GPP TS 33.401 and TS 33.210, GSMA FS.19 and NIST SP 800-53 (public framework IDs and clause references only):
+    LTE-R01 LTE UEs and Evolved Packet Core (EPC) enforce EPS-AKA mutual USIM key verification with zero 2G/3G fallback per NIST SP 800-187 (NIST-800-187-S3);
+    LTE-R02 all eNodeB S1-MME, S1-U, and X2 backhaul links traverse IKEv2/IPsec security gateways with X.509 device certs (NIST-800-53-SC-8);
+    LTE-R03 Non-Access Stratum (NAS) and RRC signaling enforce 128-EEA2/128-EIA2 AES encryption and integrity, banning EEA0 null ciphers (3GPP-TS-33.401);
+    LTE-R04 S6a Diameter signaling between MME and HSS runs over TLS/IPsec with strict peer allowlists (3GPP-TS-33.210);
+    LTE-R05 RF spectrum sensors and RAN analytics monitor for rogue eNodeBs, IMSI catchers, and paging-channel spoofing (NIST-800-187-S4);
+    LTE-R06 outdoor and campus eNodeB enclosures enforce tamper detection, hardware secure boot, and signed firmware (NIST-800-53-IA-3);
+    LTE-R07 S-GW and P-GW interfaces enforce GTP-U/GTP-C source filtering and subscriber traffic isolation from OAM networks (GSMA-FS.19);
+    LTE-R08 inter-carrier S8/S6a roaming links pass through Diameter signaling firewalls with quarterly policy audits (NIST-800-187-S5);
+    LTE-R09 quarterly NIST SP 800-187 LTE cellular core and eNodeB radio-access security review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of LTE-R01 through LTE-R08 is not enforced, verified, secured, monitored, active, filtered, or audited.
+    At risk: last quarterly NIST SP 800-187 LTE cellular core and eNodeB radio-access security review missing or more than
+    90 days old (lte_sec_review_age_days > 90), or a system type outside
+    federal_civilian_lte_cellular_core/defense_mission_lte_cellular_core/enterprise_corporate_lte_cellular_core/
+    healthcare_clinical_lte_cellular_core/contractor_shared_service_lte_cellular_core.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _lte5070_norm(system_type)
+    if type_filter not in NIST800187_LTE_CELLULAR_CORE_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _lte5070_norm(status)
+    if status_filter not in NIST800187_LTE_CELLULAR_CORE_STATUSES:
+        status_filter = ""
+    severity_filter = _lte5070_norm(severity)
+    if severity_filter not in NIST800187_LTE_CELLULAR_CORE_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _lte5070_rows(s, org_filter)
+        if rows:
+            links = _lte5070_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _lte5070_norm(r.get("system_type"))
+        pdp = _lte5070_flag(r.get("eps_aka_mutual_usim_auth_enforced"), 1)
+        pip = _lte5070_flag(r.get("enodeb_s1_x2_ipsec_tunnel_verified"), 1)
+        pap = _lte5070_flag(r.get("nas_rrc_eea2_eia2_cipher_enforced"), 1)
+        deny = _lte5070_flag(r.get("hss_mme_diameter_tls_ipsec_secured"), 1)
+        fresh = _lte5070_flag(r.get("rogue_enodeb_imsi_catcher_monitored"), 1)
+        unit = _lte5070_flag(r.get("enodeb_physical_tamper_secure_boot_active"), 1)
+        log = _lte5070_flag(r.get("pgw_sgw_gtpu_tunnel_filtered"), 1)
+        sod = _lte5070_flag(r.get("roaming_ipx_signaling_firewall_audited"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("enodeb_site_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("epc_gateway_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_lte_sec_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800187_LTE_CELLULAR_CORE_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "eps_aka_mutual_usim_auth_not_enforced": bool(pdp == 0),
+            "enodeb_s1_x2_ipsec_tunnel_not_verified": bool(pip == 0),
+            "nas_rrc_eea2_eia2_cipher_not_enforced": bool(pap == 0),
+            "hss_mme_diameter_tls_ipsec_not_secured": bool(deny == 0),
+            "rogue_enodeb_imsi_catcher_not_monitored": bool(fresh == 0),
+            "enodeb_physical_tamper_secure_boot_not_active": bool(unit == 0),
+            "pgw_sgw_gtpu_tunnel_not_filtered": bool(log == 0),
+            "roaming_ipx_signaling_firewall_not_audited": bool(sod == 0),
+            "stale_lte_sec_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800187_LTE_CELLULAR_CORE_SYSTEM_TYPES),
+        }
+        nc_keys = ("eps_aka_mutual_usim_auth_not_enforced", "enodeb_s1_x2_ipsec_tunnel_not_verified",
+                   "nas_rrc_eea2_eia2_cipher_not_enforced", "hss_mme_diameter_tls_ipsec_not_secured",
+                   "rogue_enodeb_imsi_catcher_not_monitored", "enodeb_physical_tamper_secure_boot_not_active",
+                   "pgw_sgw_gtpu_tunnel_not_filtered", "roaming_ipx_signaling_firewall_not_audited")
+        ar_keys = ("stale_lte_sec_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "LTE-R01": "fail" if flags["eps_aka_mutual_usim_auth_not_enforced"] else "pass",
+            "LTE-R02": "fail" if flags["enodeb_s1_x2_ipsec_tunnel_not_verified"] else "pass",
+            "LTE-R03": "fail" if flags["nas_rrc_eea2_eia2_cipher_not_enforced"] else "pass",
+            "LTE-R04": "fail" if flags["hss_mme_diameter_tls_ipsec_not_secured"] else "pass",
+            "LTE-R05": "fail" if flags["rogue_enodeb_imsi_catcher_not_monitored"] else "pass",
+            "LTE-R06": "fail" if flags["enodeb_physical_tamper_secure_boot_not_active"] else "pass",
+            "LTE-R07": "fail" if flags["pgw_sgw_gtpu_tunnel_not_filtered"] else "pass",
+            "LTE-R08": "fail" if flags["roaming_ipx_signaling_firewall_not_audited"] else "pass",
+            "LTE-R09": ("at_risk" if (flags["stale_lte_sec_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["eps_aka_mutual_usim_auth_not_enforced"]:
+            add_finding("LTE-R01", "critical", "LTE-R01",
+                        f"{label}: LTE UEs and Evolved Packet Core (EPC) do not enforce EPS-AKA mutual USIM key verification with zero 2G/3G fallback per NIST SP 800-187 (NIST-800-187-S3) (eNodeB sites {policy_n}; EPC gateways {pdp_n})",
+                        "NIST-800-187-S3",
+                        "Enforce EPS-AKA mutual USIM key verification between LTE UEs and the Evolved Packet Core (EPC) with zero 2G/3G fallback per NIST SP 800-187")
+        if flags["enodeb_s1_x2_ipsec_tunnel_not_verified"]:
+            add_finding("LTE-R02", "high", "LTE-R02",
+                        f"{label}: eNodeB S1-MME, S1-U, and X2 backhaul links do not all "
+                        f"traverse IKEv2/IPsec security gateways with X.509 device certs (NIST-800-53-SC-8)",
+                        "NIST-800-53-SC-8",
+                        "Route all eNodeB S1-MME, S1-U, and X2 backhaul links through IKEv2/IPsec security gateways with X.509 device certs")
+        if flags["nas_rrc_eea2_eia2_cipher_not_enforced"]:
+            add_finding("LTE-R03", "critical", "LTE-R03",
+                        f"{label}: Non-Access Stratum (NAS) and RRC signaling do not "
+                        f"enforce 128-EEA2/128-EIA2 AES encryption and integrity, banning EEA0 null ciphers (3GPP-TS-33.401)",
+                        "3GPP-TS-33.401",
+                        "Enforce 128-EEA2/128-EIA2 AES encryption and integrity on Non-Access Stratum (NAS) and RRC signaling and ban EEA0 null ciphers")
+        if flags["hss_mme_diameter_tls_ipsec_not_secured"]:
+            add_finding("LTE-R04", "high", "LTE-R04",
+                        f"{label}: S6a Diameter signaling between MME and HSS does not "
+                        f"run over TLS/IPsec with strict peer allowlists (3GPP-TS-33.210)",
+                        "3GPP-TS-33.210",
+                        "Run S6a Diameter signaling between MME and HSS over TLS/IPsec with strict peer allowlists")
+        if flags["rogue_enodeb_imsi_catcher_not_monitored"]:
+            add_finding("LTE-R05", "high", "LTE-R05",
+                        f"{label}: RF spectrum sensors and RAN analytics do not "
+                        f"monitor for rogue eNodeBs, IMSI catchers, and paging-channel spoofing (NIST-800-187-S4)",
+                        "NIST-800-187-S4",
+                        "Monitor for rogue eNodeBs, IMSI catchers, and paging-channel spoofing with RF spectrum sensors and RAN analytics")
+        if flags["enodeb_physical_tamper_secure_boot_not_active"]:
+            add_finding("LTE-R06", "high", "LTE-R06",
+                        f"{label}: outdoor and campus eNodeB enclosures do not "
+                        f"enforce tamper detection, hardware secure boot, and signed firmware (NIST-800-53-IA-3)",
+                        "NIST-800-53-IA-3",
+                        "Enforce tamper detection, hardware secure boot, and signed firmware on outdoor and campus eNodeB enclosures")
+        if flags["pgw_sgw_gtpu_tunnel_not_filtered"]:
+            add_finding("LTE-R07", "high", "LTE-R07",
+                        f"{label}: S-GW and P-GW interfaces do not "
+                        f"enforce GTP-U/GTP-C source filtering and subscriber traffic isolation from OAM networks (GSMA-FS.19)",
+                        "GSMA-FS.19",
+                        "Enforce GTP-U/GTP-C source filtering and subscriber traffic isolation from OAM networks on S-GW and P-GW interfaces")
+        if flags["roaming_ipx_signaling_firewall_not_audited"]:
+            add_finding("LTE-R08", "critical", "LTE-R08",
+                        f"{label}: inter-carrier S8/S6a roaming links do not "
+                        f"pass through Diameter signaling firewalls with quarterly policy audits (NIST-800-187-S5)",
+                        "NIST-800-187-S5",
+                        "Pass inter-carrier S8/S6a roaming links through Diameter signaling firewalls with quarterly policy audits")
+        if flags["stale_lte_sec_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("LTE-R09", "medium", "LTE-R09",
+                        f"{label}: last quarterly NIST SP 800-187 LTE cellular core and eNodeB radio-access security review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-187-S5",
+                        "Complete the quarterly NIST SP 800-187 LTE cellular core and eNodeB radio-access security review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("LTE-R09", "medium", "LTE-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-187 LTE cellular core and eNodeB radio-access security system type",
+                        "NIST-800-187-S5",
+                        "Set the system type to federal_civilian_lte_cellular_core, defense_mission_lte_cellular_core, "
+                        "enterprise_corporate_lte_cellular_core, healthcare_clinical_lte_cellular_core or contractor_shared_service_lte_cellular_core")
+
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "eps_aka_mutual_usim_auth_enforced": pdp,
+            "enodeb_s1_x2_ipsec_tunnel_verified": pip,
+            "nas_rrc_eea2_eia2_cipher_enforced": pap,
+            "hss_mme_diameter_tls_ipsec_secured": deny,
+            "rogue_enodeb_imsi_catcher_monitored": fresh,
+            "enodeb_physical_tamper_secure_boot_active": unit,
+            "pgw_sgw_gtpu_tunnel_filtered": log,
+            "roaming_ipx_signaling_firewall_audited": sod,
+            "enodeb_site_count": policy_n,
+            "epc_gateway_count": pdp_n,
+            "last_lte_sec_review_date": r.get("last_lte_sec_review_date"),
+            "lte_sec_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800187_LTE_CELLULAR_CORE_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800187_LTE_CELLULAR_CORE_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800187_LTE_CELLULAR_CORE_CLAUSE_REFS),
+    }
+
+
+def render_v5070_nist800187_lte_cellular_core_markdown(report: dict) -> str:
+    """Render the NIST SP 800-187 LTE cellular core and eNodeB radio-access security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-187 LTE Cellular Core and eNodeB Radio-Access Security Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800187-lte-cellular-core-audits")
+def api_kcontracts_nist800187_lte_cellular_core_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5070_nist800187_lte_cellular_core_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5070_nist800187_lte_cellular_core_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800187-lte-cellular-core-audits.md"'},
         )
     return JSONResponse(report)

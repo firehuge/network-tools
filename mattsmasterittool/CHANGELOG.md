@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [39.9.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon LTE cellular core security auditor:**
+  - Added the NIST SP 800-187 LTE cellular core and eNodeB radio-access security auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v90:**
+  - Added Enterprise Certification Pack v90, rolling up the NIST SP 800-146 cloud computing architecture, ISO/IEC 27011 telecommunications infrastructure security, and NIST SP 800-187 LTE cellular core security programs.
+- **Server Squid lifecycle and AWS public Lambda layers, RDS Proxy TLS and Redshift audit logging posture auditing:**
+  - Added live, keyless Squid release lifecycle auditing, with proxy fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS public Lambda layers, RDS Proxy TLS, and Redshift audit logging posture auditor.
+- **Firewall auditors:**
+  - Added FWV279A-FWV279D: live Cloudflare DNS-over-HTTPS EID record checks, and AWS ELBv2 deletion protection, ELBv2 WAF fail-open, and Backup vault lock sandbox firewall auditors.
+
 ## [39.8.0-beta.1] - 2026-12-28
 
 ### Highlights

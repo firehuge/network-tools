@@ -13524,6 +13524,145 @@ def v89_crypto_pii_bios_rollups(org_id=None):
     return out
 
 
+V90_MILESTONE = "38.3.0-beta.1"
+V90_FRAMEWORKS_ADDED = [
+    "NIST SP 800-146 Cloud Computing Synopsis & Service-Model Architecture Governance programs: clear Architectural Boundaries Separate SaaS, PaaS and IaaS Tiers With Explicit Customer vs Provider Control Ownership per NIST SP 800-146, public, Private, Community and Hybrid Cloud Deployment Models Enforce Strict Network and Tenant Isolation, iaaS Compute Hosts, Hypervisors and Virtual Switches Follow Hardened Baselines With Zero Cross-Tenant Leakage, paaS Managed Runtimes and Middleware Enforce Strict Tenant Sandboxing and Runtime Patch SLAs, multi-Tenant SaaS Applications Enforce Logical Schema/Key Segregation and Customer-Managed Encryption Options, open APIs, Container Images and Standard Data Export Formats Prevent Proprietary Cloud Lock-In, cloud Provider SLA Availability, Throughput and Incident Response Commitments Are Continuously Measured, hybrid On-Prem to Cloud Burst Workloads Enforce Unified SAML/OIDC Identity Federation and Zero-Trust Egress, and quarterly NIST SP 800-146 Cloud Computing Synopsis and Service-Model Architecture Governance Review Completed Within 90 Days and System Type Checks",
+    "ISO/IEC 27011 Telecommunications Infrastructure Security Management programs: telecom OAM Management Planes Are Strictly Isolated from Customer Signaling and User-Traffic Planes per ISO/IEC 27011, interconnect Signaling Gateways Enforce SS7, Diameter, and SIP Anti-Spoofing and Location-Tracking Filters, central Offices, PoPs, and Fiber Vaults Enforce Dual-Factor Physical Entry with Tamper-Evident Access Logs, call Detail Records (CDRs) and Lawful-Intercept Logs Are Encrypted at Rest with Strict Split-Role Access, geo-Redundant Core Routers, Optical Rings, and Power/HVAC Backup Failover Are Tested Semi-Annually, OEM Vendor Maintenance Access into Switching Gear Requires Time-Bound Session Recording and Per-Ticket Approval, inter-Carrier Peering Links Enforce Prefix Filtering, IRR/RPKI Origin Checks, and Strict ACL Baselines, carrier Outage Triage, 911/E911 Priority Restoration, and FCC/CISA Outage Notice Timelines Are Drilled Annually, and quarterly ISO/IEC 27011 Telecommunications Infrastructure Security Management Review Completed Within 90 Days and System Type Checks",
+    "NIST SP 800-187 LTE Cellular Core & eNodeB Radio-Access Security programs: LTE UEs and Evolved Packet Core (EPC) Enforce EPS-AKA Mutual USIM Key Verification with Zero 2G/3G Fallback per NIST SP 800-187, all eNodeB S1-MME, S1-U, and X2 Backhaul Links Traverse IKEv2/IPsec Security Gateways with X.509 Device Certs, non-Access Stratum (NAS) and RRC Signaling Enforce 128-EEA2/128-EIA2 AES Encryption and Integrity, Banning EEA0 Null Ciphers, s6a Diameter Signaling Between MME and HSS Runs over TLS/IPsec with Strict Peer Allowlists, RF Spectrum Sensors and RAN Analytics Monitor for Rogue eNodeBs, IMSI Catchers, and Paging-Channel Spoofing, outdoor and Campus eNodeB Enclosures Enforce Tamper Detection, Hardware Secure Boot, and Signed Firmware, s-GW and P-GW Interfaces Enforce GTP-U/GTP-C Source Filtering and Subscriber Traffic Isolation from OAM Networks, inter-Carrier S8/S6a Roaming Links Pass Through Diameter Signaling Firewalls with Quarterly Policy Audits, and quarterly NIST SP 800-187 LTE Cellular Core and eNodeB Radio-Access Security Review Completed Within 90 Days and System Type Checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V90_TABLES = {
+    "nist800146_cloud_arch_model": "k_govcon_nist800146_cloud_arch_model_audits",
+    "iso27011_telecom_isms": "k_govcon_iso27011_telecom_isms_audits",
+    "nist800187_lte_cellular_core": "k_govcon_nist800187_lte_cellular_core_audits",
+}
+V90_BUILDERS = {
+    "nist800146_cloud_arch_model": "build_v5050_nist800146_cloud_arch_model_audits",
+    "iso27011_telecom_isms": "build_v5060_iso27011_telecom_isms_audits",
+    "nist800187_lte_cellular_core": "build_v5070_nist800187_lte_cellular_core_audits",
+}
+V90_AUDIT_ENDPOINTS = {
+    "nist800146_cloud_arch_model": "/api/v1/kcontracts/nist800146-cloud-arch-model-audits",
+    "iso27011_telecom_isms": "/api/v1/kcontracts/iso27011-telecom-isms-audits",
+    "nist800187_lte_cellular_core": "/api/v1/kcontracts/nist800187-lte-cellular-core-audits",
+}
+# (output key, summary key, kind) per register. The v5050-v5070 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V90_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V90_CONTROL_PREFIXES = {
+    "nist800146_cloud_arch_model": "CAM-",
+    "iso27011_telecom_isms": "TEL-",
+    "nist800187_lte_cellular_core": "LTE-",
+}
+
+
+def _v90_summary(group, org):
+    """Return the auditor summary for one v90 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V90_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v5050-v5070 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V90_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v90_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v90_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v90_cloudarch_telecom_lte_rollups(org_id=None):
+    """Live 38.3.0-beta.1 rollups for the caller organization: NIST SP 800-146 Cloud Computing Synopsis & Service-Model Architecture Governance programs; ISO/IEC 27011 Telecommunications Infrastructure Security Management programs; and NIST SP 800-187 LTE Cellular Core & eNodeB Radio-Access Security programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V90_MILESTONE,
+        "cert_pack_tier": "v90",
+    }
+    blocks = {}
+    for group in V90_TABLES:
+        summ = _v90_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V90_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v5050-v5070 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v90_control_counts(summ, V90_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V90_TABLES[group]))
+        block["audit_endpoint"] = V90_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V90_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V90_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v90_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V90_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V90_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V90_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V90_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v90_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V90_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V90_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -13626,6 +13765,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v87 = v87_cloudapi_vrot_privacy_rollups(org_id)
     v88 = v88_devsecops_pia_hsn_rollups(org_id)
     v89 = v89_crypto_pii_bios_rollups(org_id)
+    v90 = v90_cloudarch_telecom_lte_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -13751,6 +13891,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v87_milestone": V87_MILESTONE,
         "v88_milestone": V88_MILESTONE,
         "v89_milestone": V89_MILESTONE,
+        "v90_milestone": V90_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -13868,6 +14009,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v87_cloudapi_vrot_privacy_rollups": v87,
         "v88_devsecops_pia_hsn_rollups": v88,
         "v89_crypto_pii_bios_rollups": v89,
+        "v90_cloudarch_telecom_lte_rollups": v90,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -14755,6 +14897,11 @@ def render_certification_pack_markdown(rep):
          (("nist800175a_crypto_strength", "NIST SP 800-175A cryptographic standards and security-strength governance"),
           ("iso29151_pii_controls", "ISO/IEC 29151 PII protection controls and data-processor safeguards"),
           ("nist800155_bios_integrity_meas", "NIST SP 800-155 BIOS integrity measurement and measured-boot attestation"))),
+        ("v90", "v90_cloudarch_telecom_lte_rollups",
+         "NIST SP 800-146 Cloud Computing Synopsis & Service-Model Architecture Governance, ISO/IEC 27011 Telecommunications Infrastructure Security Management & NIST SP 800-187 LTE Cellular Core & eNodeB Radio-Access Security Rollup",
+         (("nist800146_cloud_arch_model", "NIST SP 800-146 cloud computing synopsis and service-model architecture governance"),
+          ("iso27011_telecom_isms", "ISO/IEC 27011 telecommunications infrastructure security management"),
+          ("nist800187_lte_cellular_core", "NIST SP 800-187 LTE cellular core and eNodeB radio-access security"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

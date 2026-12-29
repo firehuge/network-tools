@@ -12723,3 +12723,259 @@ def audit_aws_cognitoidpool_kmsgrants_ddbpolicy_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_squid_release_lifecycle(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key Squid release lifecycle JSON."""
+    import httpx
+
+    url = "https://endoflife.date/api/squid.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("squid_lifecycle_response_too_large")
+    raw = resp.json()
+    if not isinstance(raw, list):
+        raise ValueError("squid_lifecycle_unexpected_payload")
+
+    by_cycle: dict[str, dict] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        cycle = str(item.get("cycle") or "").strip()
+        if not cycle:
+            continue
+        eol_val = item.get("eol")
+        eol_str = "" if isinstance(eol_val, bool) else str(eol_val or "")
+        lts_val = item.get("lts")
+        # endoflife.date reports lts as a bool, or as the date LTS status began/ended.
+        lts = bool(lts_val) if isinstance(lts_val, (bool, str)) else False
+        by_cycle[cycle] = {
+            "cycle": cycle,
+            "eol": eol_str,
+            "eol_flag": bool(eol_val) if isinstance(eol_val, bool) else False,
+            "latest": str(item.get("latest") or ""),
+            "lts": lts,
+        }
+
+    return {
+        "schema": "mmit.server.squid_release_lifecycle.v1",
+        "source_url": url,
+        "cycle_count": len(by_cycle),
+        "by_cycle": by_cycle,
+    }
+
+
+def audit_squid_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_cycle: dict | None = None,
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit Squid proxy server fleet against live release lifecycle data (EOL, patch drift, non-LTS)."""
+    import re as _re
+
+    cycles = by_cycle if isinstance(by_cycle, dict) else fetch_squid_release_lifecycle()["by_cycle"]
+    today = str(as_of_date or "2026-12-28")
+    findings: list[dict] = []
+    # Only flag non-LTS when the feed has at least one LTS branch.
+    feed_has_lts = any(bool(c.get("lts")) for c in cycles.values() if isinstance(c, dict))
+
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        if _re.match(r"^v\d", ver):
+            ver = ver[1:]
+        m = _re.fullmatch(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-.]?(?:RC|rockstone|beta|alpha)[A-Za-z0-9.]*)?", ver, _re.IGNORECASE)
+        cycle = ""
+        info = None
+        if m:
+            parts = [x for x in m.groups() if x is not None]
+            # Current Squid cycles use the major version; older ones use major.minor.
+            cycle = parts[0]
+            for size in range(len(parts), 0, -1):
+                candidate = ".".join(parts[:size])
+                if candidate in cycles:
+                    cycle = candidate
+                    info = cycles[candidate]
+                    break
+        if not info:
+            findings.append({"severity": "critical", "type": "squid_eol_or_unknown_cycle",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+            continue
+        eol_str = str(info.get("eol") or "")
+        if bool(info.get("eol_flag")) or (bool(eol_str) and eol_str < today):
+            findings.append({"severity": "critical", "type": "squid_eol_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle, "eol_date": eol_str})
+            continue
+        if feed_has_lts and not bool(info.get("lts")):
+            findings.append({"severity": "low", "type": "squid_non_lts_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+        latest = str(info.get("latest") or "")
+        if latest:
+            def _numeric(value: str) -> tuple[int, ...]:
+                prefix = _re.match(r"\d+(?:\.\d+)*", value)
+                nums = [int(x) for x in prefix.group(0).split(".")[:3]] if prefix else []
+                return tuple(nums + [0] * (3 - len(nums)))
+
+            v_nums = _numeric(ver)
+            l_nums = _numeric(latest)
+            if v_nums < l_nums or (v_nums == l_nums and _re.search(r"[A-Za-z]", ver) and not _re.search(r"[A-Za-z]", latest)):
+                findings.append({"severity": "high", "type": "squid_patch_drift",
+                                 "host": host, "installed_version": ver, "latest_version": latest})
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.squid_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_lambdalayers_rdsproxies_redshiftlogs_posture(
+    *,
+    lambda_client: object,
+    rds_client: object,
+    redshift_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS public Lambda layer versions, RDS Proxy TLS enforcement, and Redshift audit logging.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    Verified in the Moto sandbox only.
+    """
+    import json as _json
+
+    findings: list[dict] = []
+    layer_versions_checked = 0
+    proxies_checked = 0
+    redshift_clusters_checked = 0
+
+    def _pages(call, items_key: str, *, page_field: str = "Marker", **base):
+        kwargs = dict(base)
+        seen: set[str] = set()
+        while True:
+            page = call(**kwargs) or {}
+            yield from page.get(items_key) or []
+            token = page.get(page_field)
+            if not token:
+                break
+            if token in seen:
+                raise RuntimeError("aws_pagination_repeated_token")
+            seen.add(token)
+            kwargs = {**base, "Marker": token}
+
+    def _is_public(policy) -> bool:
+        if isinstance(policy, str):
+            policy = _json.loads(policy)
+        if not isinstance(policy, dict):
+            raise ValueError("aws_lambda_layer_policy_unexpected_payload")
+        statements = policy.get("Statement") or []
+        if isinstance(statements, dict):
+            statements = [statements]
+        for stmt in statements:
+            if not isinstance(stmt, dict) or stmt.get("Effect") != "Allow":
+                continue
+            principal = stmt.get("Principal")
+            principals = principal.get("AWS") if isinstance(principal, dict) else principal
+            if isinstance(principals, str):
+                principals = [principals]
+            wildcard = isinstance(principals, list) and "*" in principals
+            if not wildcard and "NotPrincipal" not in stmt:
+                continue
+            # The simulator returns the organization restriction as a top-level field.
+            org = stmt.get("OrganizationId")
+            if isinstance(org, str) and org.strip() and "*" not in org and "?" not in org:
+                continue
+            conditions = stmt.get("Condition") or {}
+            restricted = False
+            if isinstance(conditions, dict):
+                for operator, values in conditions.items():
+                    op = str(operator)
+                    if op not in ("StringEquals", "StringLike", "ArnEquals", "ArnLike", "IpAddress"):
+                        continue
+                    if not isinstance(values, dict):
+                        continue
+                    for cond_key, cond_val in values.items():
+                        ck = str(cond_key).lower()
+                        allowed = (
+                            (op == "IpAddress" and ck in ("aws:sourceip", "aws:vpcsourceip"))
+                            or (op != "IpAddress" and ck in (
+                                "aws:principalaccount", "aws:principalarn", "aws:principalorgid",
+                                "aws:principalorgpaths", "aws:sourceaccount", "aws:sourcearn",
+                                "aws:sourceorgid", "aws:sourceorgpaths", "aws:sourcevpc",
+                                "aws:sourcevpce", "aws:userid", "aws:principalservicename",
+                            ))
+                        )
+                        vals = cond_val if isinstance(cond_val, list) else [cond_val]
+                        if allowed and vals and all(
+                            isinstance(v, str) and v.strip()
+                            and v.strip() not in ("0.0.0.0/0", "::/0")
+                            and "*" not in v and "?" not in v
+                            for v in vals
+                        ):
+                            restricted = True
+            if not restricted:
+                return True
+        return False
+
+    for layer in _pages(lambda_client.list_layers, "Layers", page_field="NextMarker"):
+        layer_name = str(layer.get("LayerName") or "")
+        # Permissions are granted per version, and older versions remain retrievable.
+        for version in _pages(lambda_client.list_layer_versions, "LayerVersions",
+                              page_field="NextMarker", LayerName=layer_name):
+            number = int(version["Version"])
+            layer_versions_checked += 1
+            try:
+                result = lambda_client.get_layer_version_policy(LayerName=layer_name, VersionNumber=number) or {}
+            except Exception as exc:
+                response = getattr(exc, "response", None)
+                error = response.get("Error") if isinstance(response, dict) else None
+                if not isinstance(error, dict) or error.get("Code") != "ResourceNotFoundException":
+                    raise
+                continue
+            raw_policy = result.get("Policy")
+            if raw_policy and _is_public(raw_policy):
+                findings.append({"severity": "high", "type": "aws_lambda_layer_version_public",
+                                 "region": region,
+                                 "resource_id": str(version.get("LayerVersionArn") or f"{layer_name}:{number}"),
+                                 "layer_name": layer_name, "version": number})
+
+    for proxy in _pages(rds_client.describe_db_proxies, "DBProxies"):
+        proxies_checked += 1
+        if proxy.get("RequireTLS") is not True:
+            findings.append({"severity": "medium", "type": "aws_rds_proxy_tls_not_required",
+                             "region": region, "resource_id": str(proxy.get("DBProxyName") or "")})
+
+    for cluster in _pages(redshift_client.describe_clusters, "Clusters"):
+        redshift_clusters_checked += 1
+        cluster_id = str(cluster.get("ClusterIdentifier") or "")
+        logging = redshift_client.describe_logging_status(ClusterIdentifier=cluster_id) or {}
+        if logging.get("LoggingEnabled") is not True:
+            findings.append({"severity": "medium", "type": "aws_redshift_audit_logging_disabled",
+                             "region": region, "resource_id": cluster_id})
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_lambdalayers_rdsproxies_redshiftlogs_posture.v1",
+        "region": region,
+        "layer_versions_checked": layer_versions_checked,
+        "rds_proxies_checked": proxies_checked,
+        "redshift_clusters_checked": redshift_clusters_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
