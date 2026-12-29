@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [39.8.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon cloud computing architecture auditor:**
+  - Added the NIST SP 800-146 cloud computing synopsis and service-model architecture governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon telecommunications infrastructure security auditor:**
+  - Added the ISO/IEC 27011 telecommunications infrastructure security management auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Keycloak lifecycle and AWS S3 account Block Public Access, ECS service public IP and RDS cluster snapshot posture auditing:**
+  - Added live, keyless Keycloak release lifecycle auditing, with identity fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS S3 account Block Public Access, ECS service public IP, and RDS cluster snapshot posture auditor.
+- **Firewall auditors:**
+  - Added FWV278A-FWV278D: live Cloudflare DNS-over-HTTPS NSAP-PTR record checks, and AWS CloudFront origin shield, ELBv2 forwarded-for header, and SWF retention sandbox firewall auditors.
+
 ## [39.7.0-beta.1] - 2026-12-28
 
 ### Highlights

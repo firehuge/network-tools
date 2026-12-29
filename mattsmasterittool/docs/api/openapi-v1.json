@@ -192745,6 +192745,74 @@
         ]
       }
     },
+    "/api/v1/kcontracts/iso27011-telecom-isms-audits": {
+      "get": {
+        "description": "Audits k_govcon_iso27011_telecom_isms_audits records from the caller organization for ISO/IEC 27011 telecommunications infrastructure security management posture across federal_civilian_telecom_isms, defense_mission_telecom_isms, enterprise_corporate_telecom_isms, healthcare_clinical_telecom_isms and contractor_shared_service_telecom_isms system types: telecom OAM management planes not strictly isolated from customer signaling and user-traffic planes per ISO/IEC 27011 (ISO-27011-13.1), interconnect signaling gateways not enforcing SS7, Diameter, and SIP anti-spoofing and location-tracking filters (NIST-800-53-SC-7), central offices, PoPs, and fiber vaults not enforcing dual-factor physical entry with tamper-evident access logs (ISO-27011-11.1), call detail records (CDRs) and lawful-intercept logs not encrypted at rest with strict split-role access (ISO-27011-8.2), geo-redundant core routers, optical rings, and power/HVAC backup failover not tested semi-annually (ISO-27011-17.1), OEM vendor maintenance access into switching gear not requiring time-bound session recording and per-ticket approval (ISO-27011-9.4), inter-carrier peering links not enforcing prefix filtering, IRR/RPKI origin checks, and strict ACL baselines (ITU-T-X.1051), or carrier outage triage, 911/E911 priority restoration, and FCC/CISA outage notice timelines not drilled annually (ISO-27011-7.2) are non-compliant; last quarterly ISO/IEC 27011 telecommunications infrastructure security management review missing or older than 90 days, or a system type outside the recognized system types are at risk (ISO-27011-13.1). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsIso27011TelecomIsmsAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ISO/IEC 27011 Telecommunications Infrastructure Security Management Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/kcontracts/iso27019-energy-ami-der-audits": {
       "get": {
         "description": "Audits k_govcon_iso27019_energy_ami_der_audits records from the caller organization for ISO/IEC 27019:2024 information security controls for the energy utility industry energy utility process-control and smart-grid AMI/DER security posture across federal_civilian_energy_ami_der, defense_mission_energy_ami_der, enterprise_corporate_energy_ami_der, healthcare_clinical_energy_ami_der and contractor_shared_service_energy_ami_der system types: process-control, DMS and EMS networks not isolated from corporate IT and the AMI head-end (ISO-27019-5.15), AMI head-end and smart-meter collectors not enforcing mutual TLS and PKI (ISO-27019-8.20), DER and IEEE 2030.5 inverter dispatch commands not cryptographically signed (IEEE-2030.5), substation IEC 61850 GOOSE/SV and IEC 62351 message authentication not enabled (IEC-62351-6), field RTU/IED physical enclosure tamper seals and port locks not verified (ISO-27019-7.4), legacy energy-control assets unable to patch not protected by documented compensating controls (ISO-27019-8.8), maintenance and vendor field laptops not scanned in quarantine before substation connection (ISO-27019-8.24), or black-start and grid-restoration out-of-band voice and telemetry comms not tested annually (ISO-27019-5.30) are non-compliant; last quarterly ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security review missing or older than 90 days, or a system type outside the recognized system types are at risk (ISO-27019-5.15). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
@@ -193760,6 +193828,74 @@
           }
         ],
         "summary": "NIST SP 800-144 & OMB Cloud Smart Public Cloud Shared-Responsibility Governance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/kcontracts/nist800146-cloud-arch-model-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist800146_cloud_arch_model_audits records from the caller organization for NIST SP 800-146 cloud computing synopsis and service-model architecture governance posture across federal_civilian_cloud_arch_model, defense_mission_cloud_arch_model, enterprise_corporate_cloud_arch_model, healthcare_clinical_cloud_arch_model and contractor_shared_service_cloud_arch_model system types: clear architectural boundaries not separating SaaS, PaaS and IaaS tiers with explicit customer vs provider control ownership per NIST SP 800-146 (NIST-800-146-S3), public, private, community and hybrid cloud deployment models not enforcing strict network and tenant isolation (NIST-800-145), IaaS compute hosts, hypervisors and virtual switches not following hardened baselines with zero cross-tenant leakage (NIST-800-146-S4), PaaS managed runtimes and middleware not enforcing strict tenant sandboxing and runtime patch SLAs (NIST-800-146-S5), multi-tenant SaaS applications not enforcing logical schema/key segregation and customer-managed encryption options (NIST-800-146-S6), open APIs, container images and standard data export formats not preventing proprietary cloud lock-in (NIST-800-146-S7), cloud provider SLA availability, throughput and incident response commitments not continuously measured (FEDRAMP-REV5-AC), or hybrid on-prem to cloud burst workloads not enforcing unified SAML/OIDC identity federation and zero-trust egress (NIST-800-53-SA-9) are non-compliant; last quarterly NIST SP 800-146 cloud computing synopsis and service-model architecture governance review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST-800-146-S3). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist800146CloudArchModelAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-146 Cloud Computing Synopsis & Service-Model Architecture Governance Auditor",
         "tags": [
           "Contracts"
         ]
@@ -205966,6 +206102,107 @@
         ]
       }
     },
+    "/api/v1/network/aws-cloudfront-origin-shield/audit": {
+      "post": {
+        "operationId": "auditAwsCloudfrontOriginShield",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "distribution_id": {
+                      "description": "CloudFront distribution ID",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of CloudFront Origin Shield findings",
+                      "type": "array"
+                    },
+                    "origin_count": {
+                      "description": "Number of origins on the distribution",
+                      "type": "integer"
+                    },
+                    "origins_without_shield": {
+                      "description": "Origin IDs that do not have Origin Shield enabled",
+                      "type": "array"
+                    },
+                    "risk_level": {
+                      "description": "Overall CloudFront Origin Shield risk level",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS CloudFront distributions for origins without Origin Shield (sandbox)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-cloudhsm-fips/audit": {
       "post": {
         "operationId": "auditAwsCloudhsmFips",
@@ -212250,6 +212487,107 @@
           }
         ],
         "summary": "Audit AWS ELBv2 target group backend transport and health checks (sandbox Moto)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-elbv2-xff/audit": {
+      "post": {
+        "operationId": "auditAwsElbv2Xff",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "List of ALB X-Forwarded-For handling findings",
+                      "type": "array"
+                    },
+                    "load_balancer": {
+                      "description": "Application Load Balancer name",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Overall ALB X-Forwarded-For handling risk level",
+                      "type": "string"
+                    },
+                    "xff_preserved": {
+                      "description": "Whether client-supplied X-Forwarded-For headers are preserved",
+                      "type": "boolean"
+                    },
+                    "xff_processing_mode": {
+                      "description": "routing.http.xff_header_processing.mode value (default append)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS Application Load Balancers for preserved X-Forwarded-For headers (sandbox)",
         "tags": [
           "Firewall"
         ]
@@ -219190,6 +219528,107 @@
           }
         ],
         "summary": "Audit AWS Step Functions execution logging and X-Ray tracing posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-swf-retention/audit": {
+      "post": {
+        "operationId": "auditAwsSwfRetention",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "domain_name": {
+                      "description": "SWF domain name",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of SWF history retention findings",
+                      "type": "array"
+                    },
+                    "retention_days": {
+                      "description": "Workflow execution history retention in days (0 when NONE)",
+                      "type": "integer"
+                    },
+                    "retention_sufficient": {
+                      "description": "Whether retention meets the minimum number of days",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Overall SWF history retention risk level",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS SWF domains for workflow execution history retention (sandbox)",
         "tags": [
           "Firewall"
         ]
@@ -234078,6 +234517,111 @@
           }
         ],
         "summary": "Audit legacy RFC 1706 NSAP records and DNSSEC AD via live Cloudflare DoH",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-nsapptr/audit": {
+      "post": {
+        "operationId": "auditCfDohNsapptr",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dns_status": {
+                      "description": "DNS RCODE status integer (0=NOERROR)",
+                      "type": "integer"
+                    },
+                    "dnssec_ad": {
+                      "description": "Whether DNSSEC Authenticated Data (AD) flag is set",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Audited DNS domain name",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of NSAP-PTR record and DNSSEC findings",
+                      "type": "array"
+                    },
+                    "nsap_ptr_record_count": {
+                      "description": "Number of RFC 1348 NSAP-PTR (type 23) records returned",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Overall legacy NSAP-PTR DNS hygiene risk level",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit obsolete RFC 1348 NSAP-PTR records and DNSSEC AD via live Cloudflare DoH",
         "tags": [
           "Firewall"
         ]

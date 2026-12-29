@@ -836,6 +836,8 @@ def migrate():
         ensure_nist800175a_crypto_strength_audits_table()
         ensure_iso29151_pii_controls_audits_table()
         ensure_nist800155_bios_integrity_meas_audits_table()
+        ensure_nist800146_cloud_arch_model_audits_table()
+        ensure_iso27011_telecom_isms_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -131139,3 +131141,976 @@ def api_kcontracts_nist800155_bios_integrity_meas_audits(request: Request):
 NIST800175A_CRYPTO_STRENGTH_TABLE = "k_govcon_nist800175a_crypto_strength_audits"
 
 
+
+# ---------------- v50.50 GovCon / Enterprise NIST SP 800-146 Cloud Computing Synopsis & Service-Model Architecture Governance Auditor ----------------
+NIST800146_CLOUD_ARCH_MODEL_TABLE = "k_govcon_nist800146_cloud_arch_model_audits"
+
+
+NIST800146_CLOUD_ARCH_MODEL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800146_cloud_arch_model_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    saas_paas_iaas_boundary_documented INTEGER DEFAULT 1,
+    deployment_model_isolation_verified INTEGER DEFAULT 1,
+    hypervisor_host_layer_hardened INTEGER DEFAULT 1,
+    paas_runtime_sandbox_enforced INTEGER DEFAULT 1,
+    saas_tenant_data_segregation_audited INTEGER DEFAULT 1,
+    cloud_portability_interoperability_tested INTEGER DEFAULT 1,
+    sla_availability_latency_monitored INTEGER DEFAULT 1,
+    hybrid_cloud_burst_identity_federated INTEGER DEFAULT 1,
+    cloud_workload_count REAL NOT NULL DEFAULT 0,
+    service_model_count REAL NOT NULL DEFAULT 0,
+    last_cloud_arch_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800146_cloud_arch_model_audits_org_key
+    ON k_govcon_nist800146_cloud_arch_model_audits (org_id, audit_key);
+"""
+
+
+NIST800146_CLOUD_ARCH_MODEL_SYSTEM_TYPES = (
+    "federal_civilian_cloud_arch_model", "defense_mission_cloud_arch_model",
+    "enterprise_corporate_cloud_arch_model", "healthcare_clinical_cloud_arch_model",
+    "contractor_shared_service_cloud_arch_model",
+)
+
+
+NIST800146_CLOUD_ARCH_MODEL_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800146_CLOUD_ARCH_MODEL_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800146_CLOUD_ARCH_MODEL_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800146_CLOUD_ARCH_MODEL_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800146_CLOUD_ARCH_MODEL_CONTROLS = (
+    ("CAM-R01", "Clear Architectural Boundaries Separate SaaS, PaaS and IaaS Tiers With Explicit Customer vs Provider Control Ownership per NIST SP 800-146",
+     "NIST-800-146-S3"),
+    ("CAM-R02", "Public, Private, Community and Hybrid Cloud Deployment Models Enforce Strict Network and Tenant Isolation",
+     "NIST-800-145"),
+    ("CAM-R03", "IaaS Compute Hosts, Hypervisors and Virtual Switches Follow Hardened Baselines With Zero Cross-Tenant Leakage",
+     "NIST-800-146-S4"),
+    ("CAM-R04", "PaaS Managed Runtimes and Middleware Enforce Strict Tenant Sandboxing and Runtime Patch SLAs",
+     "NIST-800-146-S5"),
+    ("CAM-R05", "Multi-Tenant SaaS Applications Enforce Logical Schema/Key Segregation and Customer-Managed Encryption Options",
+     "NIST-800-146-S6"),
+    ("CAM-R06", "Open APIs, Container Images and Standard Data Export Formats Prevent Proprietary Cloud Lock-In",
+     "NIST-800-146-S7"),
+    ("CAM-R07", "Cloud Provider SLA Availability, Throughput and Incident Response Commitments Are Continuously Measured",
+     "FEDRAMP-REV5-AC"),
+    ("CAM-R08", "Hybrid On-Prem to Cloud Burst Workloads Enforce Unified SAML/OIDC Identity Federation and Zero-Trust Egress",
+     "NIST-800-53-SA-9"),
+    ("CAM-R09", "Quarterly NIST SP 800-146 Cloud Computing Synopsis and Service-Model Architecture Governance Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-146-S3"),
+)
+
+
+NIST800146_CLOUD_ARCH_MODEL_CLAUSE_REFS = [
+    "NIST-800-146-S3",
+    "NIST-800-146-S4",
+    "NIST-800-146-S5",
+    "NIST-800-146-S6",
+    "NIST-800-146-S7",
+    "NIST-800-145",
+    "FEDRAMP-REV5-AC",
+    "NIST-800-53-SA-9",
+]
+
+
+def ensure_nist800146_cloud_arch_model_audits_table() -> None:
+    """Create k_govcon_nist800146_cloud_arch_model_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800146_CLOUD_ARCH_MODEL_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cam5050_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Cloud-Arch-Model, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _cam5050_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _cam5050_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, saas_paas_iaas_boundary_documented, deployment_model_isolation_verified, hypervisor_host_layer_hardened, "
+        "paas_runtime_sandbox_enforced, saas_tenant_data_segregation_audited, cloud_portability_interoperability_tested, "
+        "sla_availability_latency_monitored, hybrid_cloud_burst_identity_federated, cloud_workload_count, service_model_count, "
+        "last_cloud_arch_review_date, notes, updated_at "
+        "FROM k_govcon_nist800146_cloud_arch_model_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _cam5050_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5050_nist800146_cloud_arch_model_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-146 cloud computing synopsis and
+    service-model architecture governance posture across federal civilian cloud arch model, defense mission cloud arch model, enterprise
+    corporate cloud arch model, healthcare clinical cloud arch model and contractor shared service cloud arch model system
+    types for NIST SP 800-146, NIST SP 800-145, FedRAMP Rev. 5 AC and NIST SP 800-53 SA-9 (public framework IDs and
+    clause references only):
+    CAM-R01 clear architectural boundaries separate SaaS, PaaS and IaaS tiers with explicit customer vs provider control ownership per NIST SP 800-146 (NIST-800-146-S3);
+    CAM-R02 public, private, community and hybrid cloud deployment models enforce strict network and tenant isolation (NIST-800-145);
+    CAM-R03 IaaS compute hosts, hypervisors and virtual switches follow hardened baselines with zero cross-tenant leakage (NIST-800-146-S4);
+    CAM-R04 PaaS managed runtimes and middleware enforce strict tenant sandboxing and runtime patch SLAs (NIST-800-146-S5);
+    CAM-R05 multi-tenant SaaS applications enforce logical schema/key segregation and customer-managed encryption options (NIST-800-146-S6);
+    CAM-R06 open APIs, container images and standard data export formats prevent proprietary cloud lock-in (NIST-800-146-S7);
+    CAM-R07 cloud provider SLA availability, throughput and incident response commitments are continuously measured (FEDRAMP-REV5-AC);
+    CAM-R08 hybrid on-prem to cloud burst workloads enforce unified SAML/OIDC identity federation and zero-trust egress (NIST-800-53-SA-9);
+    CAM-R09 quarterly NIST SP 800-146 cloud computing synopsis and service-model architecture governance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of CAM-R01 through CAM-R08 is not documented, verified, hardened, enforced, audited,
+    tested, monitored or federated.
+    At risk: last quarterly NIST SP 800-146 cloud computing synopsis and service-model architecture governance review missing or more than
+    90 days old (cloud_arch_review_age_days > 90), or a system type outside
+    federal_civilian_cloud_arch_model/defense_mission_cloud_arch_model/enterprise_corporate_cloud_arch_model/
+    healthcare_clinical_cloud_arch_model/contractor_shared_service_cloud_arch_model.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _cam5050_norm(system_type)
+    if type_filter not in NIST800146_CLOUD_ARCH_MODEL_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _cam5050_norm(status)
+    if status_filter not in NIST800146_CLOUD_ARCH_MODEL_STATUSES:
+        status_filter = ""
+    severity_filter = _cam5050_norm(severity)
+    if severity_filter not in NIST800146_CLOUD_ARCH_MODEL_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _cam5050_rows(s, org_filter)
+        if rows:
+            links = _cam5050_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _cam5050_norm(r.get("system_type"))
+        inventory = _cam5050_flag(r.get("saas_paas_iaas_boundary_documented"), 1)
+        dfd = _cam5050_flag(r.get("deployment_model_isolation_verified"), 1)
+        vectors = _cam5050_flag(r.get("hypervisor_host_layer_hardened"), 1)
+        mapping = _cam5050_flag(r.get("paas_runtime_sandbox_enforced"), 1)
+        residual = _cam5050_flag(r.get("saas_tenant_data_segregation_audited"), 1)
+        gate = _cam5050_flag(r.get("cloud_portability_interoperability_tested"), 1)
+        third_party = _cam5050_flag(r.get("sla_availability_latency_monitored"), 1)
+        feedback = _cam5050_flag(r.get("hybrid_cloud_burst_identity_federated"), 1)
+        flow_n = round(max(0.0, _lof_float(r.get("cloud_workload_count"))), 2)
+        vector_n = round(max(0.0, _lof_float(r.get("service_model_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_cloud_arch_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800146_CLOUD_ARCH_MODEL_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "saas_paas_iaas_boundary_not_documented": bool(inventory == 0),
+            "deployment_model_isolation_not_verified": bool(dfd == 0),
+            "hypervisor_host_layer_not_hardened": bool(vectors == 0),
+            "paas_runtime_sandbox_not_enforced": bool(mapping == 0),
+            "saas_tenant_data_segregation_not_audited": bool(residual == 0),
+            "cloud_portability_interoperability_not_tested": bool(gate == 0),
+            "sla_availability_latency_not_monitored": bool(third_party == 0),
+            "hybrid_cloud_burst_identity_not_federated": bool(feedback == 0),
+            "stale_cloud_arch_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800146_CLOUD_ARCH_MODEL_SYSTEM_TYPES),
+        }
+        nc_keys = ("saas_paas_iaas_boundary_not_documented", "deployment_model_isolation_not_verified",
+                   "hypervisor_host_layer_not_hardened", "paas_runtime_sandbox_not_enforced",
+                   "saas_tenant_data_segregation_not_audited", "cloud_portability_interoperability_not_tested",
+                   "sla_availability_latency_not_monitored", "hybrid_cloud_burst_identity_not_federated")
+        ar_keys = ("stale_cloud_arch_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CAM-R01": "fail" if flags["saas_paas_iaas_boundary_not_documented"] else "pass",
+            "CAM-R02": "fail" if flags["deployment_model_isolation_not_verified"] else "pass",
+            "CAM-R03": "fail" if flags["hypervisor_host_layer_not_hardened"] else "pass",
+            "CAM-R04": "fail" if flags["paas_runtime_sandbox_not_enforced"] else "pass",
+            "CAM-R05": "fail" if flags["saas_tenant_data_segregation_not_audited"] else "pass",
+            "CAM-R06": "fail" if flags["cloud_portability_interoperability_not_tested"] else "pass",
+            "CAM-R07": "fail" if flags["sla_availability_latency_not_monitored"] else "pass",
+            "CAM-R08": "fail" if flags["hybrid_cloud_burst_identity_not_federated"] else "pass",
+            "CAM-R09": ("at_risk" if (flags["stale_cloud_arch_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["saas_paas_iaas_boundary_not_documented"]:
+            add_finding("CAM-R01", "critical", "CAM-R01",
+                        f"{label}: clear architectural boundaries do not separate SaaS, PaaS and IaaS tiers with explicit customer vs provider control ownership per NIST SP 800-146 (NIST-800-146-S3) (cloud workloads {flow_n}; service models {vector_n})",
+                        "NIST-800-146-S3",
+                        "Document clear architectural boundaries separating SaaS, PaaS and IaaS tiers with explicit customer vs provider control ownership")
+        if flags["deployment_model_isolation_not_verified"]:
+            add_finding("CAM-R02", "high", "CAM-R02",
+                        f"{label}: public, private, community and hybrid cloud deployment models do not "
+                        f"enforce strict network and tenant isolation (NIST-800-145)",
+                        "NIST-800-145",
+                        "Verify public, private, community and hybrid cloud deployment models enforce strict network and tenant isolation")
+        if flags["hypervisor_host_layer_not_hardened"]:
+            add_finding("CAM-R03", "critical", "CAM-R03",
+                        f"{label}: IaaS compute hosts, hypervisors and virtual switches do not "
+                        f"follow hardened baselines with zero cross-tenant leakage (NIST-800-146-S4)",
+                        "NIST-800-146-S4",
+                        "Harden IaaS compute hosts, hypervisors and virtual switches to baselines with zero cross-tenant leakage")
+        if flags["paas_runtime_sandbox_not_enforced"]:
+            add_finding("CAM-R04", "high", "CAM-R04",
+                        f"{label}: PaaS managed runtimes and middleware do not "
+                        f"enforce strict tenant sandboxing and runtime patch SLAs (NIST-800-146-S5)",
+                        "NIST-800-146-S5",
+                        "Enforce strict tenant sandboxing and runtime patch SLAs on PaaS managed runtimes and middleware")
+        if flags["saas_tenant_data_segregation_not_audited"]:
+            add_finding("CAM-R05", "high", "CAM-R05",
+                        f"{label}: multi-tenant SaaS applications do not "
+                        f"enforce logical schema/key segregation and customer-managed encryption options (NIST-800-146-S6)",
+                        "NIST-800-146-S6",
+                        "Audit multi-tenant SaaS applications for logical schema/key segregation and customer-managed encryption options")
+        if flags["cloud_portability_interoperability_not_tested"]:
+            add_finding("CAM-R06", "high", "CAM-R06",
+                        f"{label}: open APIs, container images and standard data export formats do not "
+                        f"prevent proprietary cloud lock-in (NIST-800-146-S7)",
+                        "NIST-800-146-S7",
+                        "Test open APIs, container images and standard data export formats to prevent proprietary cloud lock-in")
+        if flags["sla_availability_latency_not_monitored"]:
+            add_finding("CAM-R07", "high", "CAM-R07",
+                        f"{label}: cloud provider SLA availability, throughput and incident response commitments are not "
+                        f"continuously measured (FEDRAMP-REV5-AC)",
+                        "FEDRAMP-REV5-AC",
+                        "Continuously measure cloud provider SLA availability, throughput and incident response commitments")
+        if flags["hybrid_cloud_burst_identity_not_federated"]:
+            add_finding("CAM-R08", "critical", "CAM-R08",
+                        f"{label}: hybrid on-prem to cloud burst workloads do not "
+                        f"enforce unified SAML/OIDC identity federation and zero-trust egress (NIST-800-53-SA-9)",
+                        "NIST-800-53-SA-9",
+                        "Federate hybrid on-prem to cloud burst workloads with unified SAML/OIDC identity and zero-trust egress")
+        if flags["stale_cloud_arch_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("CAM-R09", "medium", "CAM-R09",
+                        f"{label}: last quarterly NIST SP 800-146 cloud computing synopsis and service-model architecture governance review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-146-S3",
+                        "Complete the quarterly NIST SP 800-146 cloud computing synopsis and service-model architecture governance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("CAM-R09", "medium", "CAM-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-146 cloud arch model system type",
+                        "NIST-800-146-S3",
+                        "Set the system type to federal_civilian_cloud_arch_model, defense_mission_cloud_arch_model, "
+                        "enterprise_corporate_cloud_arch_model, healthcare_clinical_cloud_arch_model or contractor_shared_service_cloud_arch_model")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "saas_paas_iaas_boundary_documented": inventory,
+            "deployment_model_isolation_verified": dfd,
+            "hypervisor_host_layer_hardened": vectors,
+            "paas_runtime_sandbox_enforced": mapping,
+            "saas_tenant_data_segregation_audited": residual,
+            "cloud_portability_interoperability_tested": gate,
+            "sla_availability_latency_monitored": third_party,
+            "hybrid_cloud_burst_identity_federated": feedback,
+            "cloud_workload_count": flow_n,
+            "service_model_count": vector_n,
+            "last_cloud_arch_review_date": r.get("last_cloud_arch_review_date"),
+            "cloud_arch_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800146_CLOUD_ARCH_MODEL_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800146_CLOUD_ARCH_MODEL_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800146_CLOUD_ARCH_MODEL_CLAUSE_REFS),
+    }
+
+
+def render_v5050_nist800146_cloud_arch_model_markdown(report: dict) -> str:
+    """Render the NIST SP 800-146 cloud computing synopsis and service-model architecture governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-146 Cloud Computing Synopsis and Service-Model Architecture Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800146-cloud-arch-model-audits")
+def api_kcontracts_nist800146_cloud_arch_model_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5050_nist800146_cloud_arch_model_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5050_nist800146_cloud_arch_model_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800146-cloud-arch-model-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+
+# ---------------- v50.60 GovCon / Enterprise ISO/IEC 27011 Telecommunications Infrastructure Security Management Auditor ----------------
+ISO27011_TELECOM_ISMS_TABLE = "k_govcon_iso27011_telecom_isms_audits"
+
+
+ISO27011_TELECOM_ISMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27011_telecom_isms_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    carrier_mgmt_plane_segregation_enforced INTEGER DEFAULT 1,
+    ss7_diameter_sip_signaling_filtered INTEGER DEFAULT 1,
+    central_office_physical_access_logged INTEGER DEFAULT 1,
+    subscriber_cdr_privacy_encrypted INTEGER DEFAULT 1,
+    core_network_redundancy_failover_drilled INTEGER DEFAULT 1,
+    telecom_vendor_remote_support_gated INTEGER DEFAULT 1,
+    bgp_interconnect_peering_policy_audited INTEGER DEFAULT 1,
+    telecom_incident_outage_sla_tested INTEGER DEFAULT 1,
+    core_node_count REAL NOT NULL DEFAULT 0,
+    interconnect_trunk_count REAL NOT NULL DEFAULT 0,
+    last_telecom_isms_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_iso27011_telecom_isms_audits_org_key
+    ON k_govcon_iso27011_telecom_isms_audits (org_id, audit_key);
+"""
+
+
+ISO27011_TELECOM_ISMS_SYSTEM_TYPES = (
+    "federal_civilian_telecom_isms", "defense_mission_telecom_isms",
+    "enterprise_corporate_telecom_isms", "healthcare_clinical_telecom_isms",
+    "contractor_shared_service_telecom_isms",
+)
+
+
+ISO27011_TELECOM_ISMS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+ISO27011_TELECOM_ISMS_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+ISO27011_TELECOM_ISMS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+ISO27011_TELECOM_ISMS_REVIEW_MAX_AGE_DAYS = 90
+
+
+ISO27011_TELECOM_ISMS_CONTROLS = (
+    ("TEL-R01", "Telecom OAM Management Planes Are Strictly Isolated from Customer Signaling and User-Traffic Planes per ISO/IEC 27011",
+     "ISO-27011-13.1"),
+    ("TEL-R02", "Interconnect Signaling Gateways Enforce SS7, Diameter, and SIP Anti-Spoofing and Location-Tracking Filters",
+     "NIST-800-53-SC-7"),
+    ("TEL-R03", "Central Offices, PoPs, and Fiber Vaults Enforce Dual-Factor Physical Entry with Tamper-Evident Access Logs",
+     "ISO-27011-11.1"),
+    ("TEL-R04", "Call Detail Records (CDRs) and Lawful-Intercept Logs Are Encrypted at Rest with Strict Split-Role Access",
+     "ISO-27011-8.2"),
+    ("TEL-R05", "Geo-Redundant Core Routers, Optical Rings, and Power/HVAC Backup Failover Are Tested Semi-Annually",
+     "ISO-27011-17.1"),
+    ("TEL-R06", "OEM Vendor Maintenance Access into Switching Gear Requires Time-Bound Session Recording and Per-Ticket Approval",
+     "ISO-27011-9.4"),
+    ("TEL-R07", "Inter-Carrier Peering Links Enforce Prefix Filtering, IRR/RPKI Origin Checks, and Strict ACL Baselines",
+     "ITU-T-X.1051"),
+    ("TEL-R08", "Carrier Outage Triage, 911/E911 Priority Restoration, and FCC/CISA Outage Notice Timelines Are Drilled Annually",
+     "ISO-27011-7.2"),
+    ("TEL-R09", "Quarterly ISO/IEC 27011 Telecommunications Infrastructure Security Management Review Completed Within 90 Days and System Type Checks",
+     "ISO-27011-13.1"),
+)
+
+
+ISO27011_TELECOM_ISMS_CLAUSE_REFS = [
+    "ISO-27011-13.1",
+    "NIST-800-53-SC-7",
+    "ISO-27011-11.1",
+    "ISO-27011-8.2",
+    "ISO-27011-17.1",
+    "ISO-27011-9.4",
+    "ITU-T-X.1051",
+    "ISO-27011-7.2",
+]
+
+
+def ensure_iso27011_telecom_isms_audits_table() -> None:
+    """Create k_govcon_iso27011_telecom_isms_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(ISO27011_TELECOM_ISMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _tel5060_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Telecom-Isms, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _tel5060_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _tel5060_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, carrier_mgmt_plane_segregation_enforced, ss7_diameter_sip_signaling_filtered, central_office_physical_access_logged, "
+        "subscriber_cdr_privacy_encrypted, core_network_redundancy_failover_drilled, telecom_vendor_remote_support_gated, "
+        "bgp_interconnect_peering_policy_audited, telecom_incident_outage_sla_tested, core_node_count, interconnect_trunk_count, "
+        "last_telecom_isms_review_date, notes, updated_at "
+        "FROM k_govcon_iso27011_telecom_isms_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _tel5060_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5060_iso27011_telecom_isms_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise ISO/IEC 27011 telecommunications infrastructure security management posture across
+    federal civilian telecom ISMS, defense mission telecom ISMS, enterprise corporate telecom ISMS, healthcare clinical
+    telecom ISMS and contractor shared service telecom ISMS system types for ISO/IEC 27011 telecommunications infrastructure security management guidance
+    and ITU-T X.1051 (public framework IDs and clause references only):
+    TEL-R01 telecom OAM management planes are strictly isolated from customer signaling and user-traffic planes per ISO/IEC 27011 (ISO-27011-13.1);
+    TEL-R02 interconnect signaling gateways enforce SS7, Diameter, and SIP anti-spoofing and location-tracking filters (NIST-800-53-SC-7);
+    TEL-R03 central offices, PoPs, and fiber vaults enforce dual-factor physical entry with tamper-evident access logs (ISO-27011-11.1);
+    TEL-R04 call detail records (CDRs) and lawful-intercept logs are encrypted at rest with strict split-role access (ISO-27011-8.2);
+    TEL-R05 geo-redundant core routers, optical rings, and power/HVAC backup failover are tested semi-annually (ISO-27011-17.1);
+    TEL-R06 OEM vendor maintenance access into switching gear requires time-bound session recording and per-ticket approval (ISO-27011-9.4);
+    TEL-R07 inter-carrier peering links enforce prefix filtering, IRR/RPKI origin checks, and strict ACL baselines (ITU-T-X.1051);
+    TEL-R08 carrier outage triage, 911/E911 priority restoration, and FCC/CISA outage notice timelines are drilled annually (ISO-27011-7.2);
+    TEL-R09 quarterly ISO/IEC 27011 telecommunications infrastructure security management review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of TEL-R01 through TEL-R08 is not enforced, applied, verified, audited, protected, signed, enforced, or tested.
+    At risk: last quarterly ISO/IEC 27011 telecommunications infrastructure security management review missing or more than
+    90 days old (telecom_isms_review_age_days > 90), or a system type outside
+    federal_civilian_telecom_isms/defense_mission_telecom_isms/enterprise_corporate_telecom_isms/
+    healthcare_clinical_telecom_isms/contractor_shared_service_telecom_isms.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _tel5060_norm(system_type)
+    if type_filter not in ISO27011_TELECOM_ISMS_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _tel5060_norm(status)
+    if status_filter not in ISO27011_TELECOM_ISMS_STATUSES:
+        status_filter = ""
+    severity_filter = _tel5060_norm(severity)
+    if severity_filter not in ISO27011_TELECOM_ISMS_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _tel5060_rows(s, org_filter)
+        if rows:
+            links = _tel5060_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _tel5060_norm(r.get("system_type"))
+        pdp = _tel5060_flag(r.get("carrier_mgmt_plane_segregation_enforced"), 1)
+        pip = _tel5060_flag(r.get("ss7_diameter_sip_signaling_filtered"), 1)
+        pap = _tel5060_flag(r.get("central_office_physical_access_logged"), 1)
+        deny = _tel5060_flag(r.get("subscriber_cdr_privacy_encrypted"), 1)
+        fresh = _tel5060_flag(r.get("core_network_redundancy_failover_drilled"), 1)
+        unit = _tel5060_flag(r.get("telecom_vendor_remote_support_gated"), 1)
+        log = _tel5060_flag(r.get("bgp_interconnect_peering_policy_audited"), 1)
+        sod = _tel5060_flag(r.get("telecom_incident_outage_sla_tested"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("core_node_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("interconnect_trunk_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_telecom_isms_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > ISO27011_TELECOM_ISMS_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "carrier_mgmt_plane_segregation_not_enforced": bool(pdp == 0),
+            "ss7_diameter_sip_signaling_not_filtered": bool(pip == 0),
+            "central_office_physical_access_not_logged": bool(pap == 0),
+            "subscriber_cdr_privacy_not_encrypted": bool(deny == 0),
+            "core_network_redundancy_failover_not_drilled": bool(fresh == 0),
+            "telecom_vendor_remote_support_not_gated": bool(unit == 0),
+            "bgp_interconnect_peering_policy_not_audited": bool(log == 0),
+            "telecom_incident_outage_sla_not_tested": bool(sod == 0),
+            "stale_telecom_isms_review": review_stale,
+            "invalid_system_type": bool(stype not in ISO27011_TELECOM_ISMS_SYSTEM_TYPES),
+        }
+        nc_keys = ("carrier_mgmt_plane_segregation_not_enforced", "ss7_diameter_sip_signaling_not_filtered",
+                   "central_office_physical_access_not_logged", "subscriber_cdr_privacy_not_encrypted",
+                   "core_network_redundancy_failover_not_drilled", "telecom_vendor_remote_support_not_gated",
+                   "bgp_interconnect_peering_policy_not_audited", "telecom_incident_outage_sla_not_tested")
+        ar_keys = ("stale_telecom_isms_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "TEL-R01": "fail" if flags["carrier_mgmt_plane_segregation_not_enforced"] else "pass",
+            "TEL-R02": "fail" if flags["ss7_diameter_sip_signaling_not_filtered"] else "pass",
+            "TEL-R03": "fail" if flags["central_office_physical_access_not_logged"] else "pass",
+            "TEL-R04": "fail" if flags["subscriber_cdr_privacy_not_encrypted"] else "pass",
+            "TEL-R05": "fail" if flags["core_network_redundancy_failover_not_drilled"] else "pass",
+            "TEL-R06": "fail" if flags["telecom_vendor_remote_support_not_gated"] else "pass",
+            "TEL-R07": "fail" if flags["bgp_interconnect_peering_policy_not_audited"] else "pass",
+            "TEL-R08": "fail" if flags["telecom_incident_outage_sla_not_tested"] else "pass",
+            "TEL-R09": ("at_risk" if (flags["stale_telecom_isms_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["carrier_mgmt_plane_segregation_not_enforced"]:
+            add_finding("TEL-R01", "critical", "TEL-R01",
+                        f"{label}: telecom OAM management planes are not strictly isolated from customer signaling and user-traffic planes per ISO/IEC 27011 (ISO-27011-13.1) (core nodes {policy_n}; interconnect trunks {pdp_n})",
+                        "ISO-27011-13.1",
+                        "Strictly isolate telecom OAM management planes from customer signaling and user-traffic planes per ISO/IEC 27011")
+        if flags["ss7_diameter_sip_signaling_not_filtered"]:
+            add_finding("TEL-R02", "high", "TEL-R02",
+                        f"{label}: interconnect signaling gateways do not enforce SS7, Diameter, and SIP anti-spoofing and location-tracking filters "
+                        f"(NIST-800-53-SC-7)",
+                        "NIST-800-53-SC-7",
+                        "Enforce SS7, Diameter, and SIP anti-spoofing and location-tracking filters on interconnect signaling gateways")
+        if flags["central_office_physical_access_not_logged"]:
+            add_finding("TEL-R03", "critical", "TEL-R03",
+                        f"{label}: central offices, PoPs, and fiber vaults do not "
+                        f"enforce dual-factor physical entry with tamper-evident access logs (ISO-27011-11.1)",
+                        "ISO-27011-11.1",
+                        "Enforce dual-factor physical entry with tamper-evident access logs at central offices, PoPs, and fiber vaults")
+        if flags["subscriber_cdr_privacy_not_encrypted"]:
+            add_finding("TEL-R04", "high", "TEL-R04",
+                        f"{label}: call detail records (CDRs) and lawful-intercept logs are not "
+                        f"encrypted at rest with strict split-role access (ISO-27011-8.2)",
+                        "ISO-27011-8.2",
+                        "Encrypt call detail records (CDRs) and lawful-intercept logs at rest with strict split-role access")
+        if flags["core_network_redundancy_failover_not_drilled"]:
+            add_finding("TEL-R05", "high", "TEL-R05",
+                        f"{label}: geo-redundant core routers, optical rings, and power/HVAC backup failover are not "
+                        f"tested semi-annually (ISO-27011-17.1)",
+                        "ISO-27011-17.1",
+                        "Test geo-redundant core routers, optical rings, and power/HVAC backup failover semi-annually")
+        if flags["telecom_vendor_remote_support_not_gated"]:
+            add_finding("TEL-R06", "high", "TEL-R06",
+                        f"{label}: OEM vendor maintenance access into switching gear does not "
+                        f"require time-bound session recording and per-ticket approval (ISO-27011-9.4)",
+                        "ISO-27011-9.4",
+                        "Require time-bound session recording and per-ticket approval for OEM vendor maintenance access into switching gear")
+        if flags["bgp_interconnect_peering_policy_not_audited"]:
+            add_finding("TEL-R07", "high", "TEL-R07",
+                        f"{label}: inter-carrier peering links do not "
+                        f"enforce prefix filtering, IRR/RPKI origin checks, and strict ACL baselines (ITU-T-X.1051)",
+                        "ITU-T-X.1051",
+                        "Enforce prefix filtering, IRR/RPKI origin checks, and strict ACL baselines on inter-carrier peering links")
+        if flags["telecom_incident_outage_sla_not_tested"]:
+            add_finding("TEL-R08", "critical", "TEL-R08",
+                        f"{label}: carrier outage triage, 911/E911 priority restoration, and FCC/CISA outage notice timelines are not "
+                        f"drilled annually (ISO-27011-7.2)",
+                        "ISO-27011-7.2",
+                        "Drill carrier outage triage, 911/E911 priority restoration, and FCC/CISA outage notice timelines annually")
+        if flags["stale_telecom_isms_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("TEL-R09", "medium", "TEL-R09",
+                        f"{label}: last quarterly ISO/IEC 27011 telecommunications infrastructure security management review "
+                        f"{detail} (limit 90 days)",
+                        "ISO-27011-13.1",
+                        "Complete the quarterly ISO/IEC 27011 telecommunications infrastructure security management review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("TEL-R09", "medium", "TEL-R09",
+                        f"{label}: system type is missing or not a recognized ISO/IEC 27011 telecommunications infrastructure security management system type",
+                        "ISO-27011-13.1",
+                        "Set the system type to federal_civilian_telecom_isms, defense_mission_telecom_isms, "
+                        "enterprise_corporate_telecom_isms, healthcare_clinical_telecom_isms or contractor_shared_service_telecom_isms")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "carrier_mgmt_plane_segregation_enforced": pdp,
+            "ss7_diameter_sip_signaling_filtered": pip,
+            "central_office_physical_access_logged": pap,
+            "subscriber_cdr_privacy_encrypted": deny,
+            "core_network_redundancy_failover_drilled": fresh,
+            "telecom_vendor_remote_support_gated": unit,
+            "bgp_interconnect_peering_policy_audited": log,
+            "telecom_incident_outage_sla_tested": sod,
+            "core_node_count": policy_n,
+            "interconnect_trunk_count": pdp_n,
+            "last_telecom_isms_review_date": r.get("last_telecom_isms_review_date"),
+            "telecom_isms_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (ISO27011_TELECOM_ISMS_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in ISO27011_TELECOM_ISMS_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(ISO27011_TELECOM_ISMS_CLAUSE_REFS),
+    }
+
+
+def render_v5060_iso27011_telecom_isms_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27011 telecommunications infrastructure security management audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27011 Telecommunications Infrastructure Security Management Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/iso27011-telecom-isms-audits")
+def api_kcontracts_iso27011_telecom_isms_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5060_iso27011_telecom_isms_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5060_iso27011_telecom_isms_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso27011-telecom-isms-audits.md"'},
+        )
+    return JSONResponse(report)

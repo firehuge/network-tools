@@ -8462,3 +8462,211 @@ def audit_aws_s3replication_iamboundary_lambdaconcurrency_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_keycloak_release_lifecycle(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key Keycloak release lifecycle JSON."""
+    import httpx
+
+    url = "https://endoflife.date/api/keycloak.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("keycloak_lifecycle_response_too_large")
+    raw = resp.json()
+    if not isinstance(raw, list):
+        raise ValueError("keycloak_lifecycle_unexpected_payload")
+
+    by_cycle: dict[str, dict] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        cycle = str(item.get("cycle") or "").strip()
+        if not cycle:
+            continue
+        eol_val = item.get("eol")
+        eol_str = "" if isinstance(eol_val, bool) else str(eol_val or "")
+        lts_val = item.get("lts")
+        # endoflife.date reports lts as a bool, or as the date LTS status began/ended.
+        lts = bool(lts_val) if isinstance(lts_val, (bool, str)) else False
+        by_cycle[cycle] = {
+            "cycle": cycle,
+            "eol": eol_str,
+            "eol_flag": bool(eol_val) if isinstance(eol_val, bool) else False,
+            "latest": str(item.get("latest") or ""),
+            "lts": lts,
+        }
+
+    return {
+        "schema": "mmit.server.keycloak_release_lifecycle.v1",
+        "source_url": url,
+        "cycle_count": len(by_cycle),
+        "by_cycle": by_cycle,
+    }
+
+
+def audit_keycloak_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_cycle: dict | None = None,
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit Keycloak identity server fleet against live release lifecycle data (EOL, patch drift, non-LTS)."""
+    import re as _re
+
+    cycles = by_cycle if isinstance(by_cycle, dict) else fetch_keycloak_release_lifecycle()["by_cycle"]
+    today = str(as_of_date or "2026-12-28")
+    findings: list[dict] = []
+    # Only flag non-LTS when the feed has at least one LTS branch.
+    feed_has_lts = any(bool(c.get("lts")) for c in cycles.values() if isinstance(c, dict))
+
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        if _re.match(r"^v\d", ver):
+            ver = ver[1:]
+        m = _re.match(r"^(\d+\.\d+)", ver)
+        cycle = m.group(1) if m else ""
+        info = cycles.get(cycle) if cycle else None
+        if not info:
+            findings.append({"severity": "critical", "type": "keycloak_eol_or_unknown_cycle",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+            continue
+        eol_str = str(info.get("eol") or "")
+        if bool(info.get("eol_flag")) or (bool(eol_str) and eol_str < today):
+            findings.append({"severity": "critical", "type": "keycloak_eol_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle, "eol_date": eol_str})
+            continue
+        if feed_has_lts and not bool(info.get("lts")):
+            findings.append({"severity": "low", "type": "keycloak_non_lts_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+        latest = str(info.get("latest") or "")
+        if latest:
+            v_nums = tuple(int(x) for x in _re.findall(r"\d+", ver)[:3])
+            l_nums = tuple(int(x) for x in _re.findall(r"\d+", latest)[:3])
+            if v_nums < l_nums:
+                findings.append({"severity": "high", "type": "keycloak_patch_drift",
+                                 "host": host, "installed_version": ver, "latest_version": latest})
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.keycloak_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_s3accountblock_ecspublicip_rdsclustersnap_posture(
+    *,
+    s3control_client: object,
+    ecs_client: object,
+    rds_client: object,
+    account_id: str,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS account-level S3 Block Public Access, ECS service public IPs, and public RDS cluster snapshots.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    account = str(account_id or "").strip()
+    if not account:
+        raise ValueError("aws_account_id_required")
+    findings: list[dict] = []
+
+    try:
+        block = (s3control_client.get_public_access_block(AccountId=account) or {}).get("PublicAccessBlockConfiguration") or {}
+    except Exception as exc:
+        response = getattr(exc, "response", None)
+        error = response.get("Error") if isinstance(response, dict) else None
+        if not isinstance(error, dict) or error.get("Code") != "NoSuchPublicAccessBlockConfiguration":
+            raise
+        block = {}
+    missing = [
+        key for key in ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets")
+        if block.get(key) is not True
+    ]
+    if missing:
+        # Account-wide protection is a defense-in-depth layer over bucket settings.
+        findings.append({"severity": "high" if len(missing) == 4 else "medium",
+                         "type": "aws_s3_account_public_access_block_incomplete",
+                         "region": region, "resource_id": account, "disabled_settings": missing})
+
+    services_checked = 0
+    cluster_kw: dict = {"maxResults": 100}
+    while True:
+        page = ecs_client.list_clusters(**cluster_kw) or {}
+        for cluster in page.get("clusterArns") or []:
+            for strategy in ("REPLICA", "DAEMON"):
+                service_kw: dict = {"cluster": cluster, "maxResults": 100, "schedulingStrategy": strategy}
+                while True:
+                    services_page = ecs_client.list_services(**service_kw) or {}
+                    arns = services_page.get("serviceArns") or []
+                    for start in range(0, len(arns), 10):
+                        batch = arns[start:start + 10]
+                        detail = ecs_client.describe_services(cluster=cluster, services=batch) or {}
+                        if detail.get("failures"):
+                            raise RuntimeError("aws_ecs_describe_services_incomplete")
+                        for service in detail.get("services") or []:
+                            if str(service.get("status") or "") == "INACTIVE":
+                                continue
+                            services_checked += 1
+                            vpc = (service.get("networkConfiguration") or {}).get("awsvpcConfiguration") or {}
+                            if str(vpc.get("assignPublicIp") or "DISABLED").upper() == "ENABLED":
+                                findings.append({"severity": "medium", "type": "aws_ecs_service_public_ip_enabled",
+                                                 "region": region,
+                                                 "resource_id": str(service.get("serviceArn") or service.get("serviceName") or ""),
+                                                 "cluster": str(cluster)})
+                    token = services_page.get("nextToken")
+                    if not token:
+                        break
+                    service_kw = {"cluster": cluster, "maxResults": 100, "schedulingStrategy": strategy, "nextToken": token}
+        token = page.get("nextToken")
+        if not token:
+            break
+        cluster_kw = {"maxResults": 100, "nextToken": token}
+
+    snapshots_checked = 0
+    # Only manual cluster snapshots can be shared.
+    snapshot_kw: dict = {"SnapshotType": "manual", "IncludeShared": False, "IncludePublic": False}
+    while True:
+        page = rds_client.describe_db_cluster_snapshots(**snapshot_kw) or {}
+        for snapshot in page.get("DBClusterSnapshots") or []:
+            name = str(snapshot.get("DBClusterSnapshotIdentifier") or "")
+            snapshots_checked += 1
+            attrs = (rds_client.describe_db_cluster_snapshot_attributes(DBClusterSnapshotIdentifier=name) or {})
+            attrs = (attrs.get("DBClusterSnapshotAttributesResult") or {}).get("DBClusterSnapshotAttributes") or []
+            if any(
+                str(attr.get("AttributeName") or "") == "restore" and "all" in (attr.get("AttributeValues") or [])
+                for attr in attrs if isinstance(attr, dict)
+            ):
+                findings.append({"severity": "high", "type": "aws_rds_cluster_snapshot_public",
+                                 "region": region, "resource_id": name})
+        marker = page.get("Marker")
+        if not marker:
+            break
+        snapshot_kw = {"SnapshotType": "manual", "IncludeShared": False, "IncludePublic": False, "Marker": marker}
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_s3accountblock_ecspublicip_rdsclustersnap_posture.v1",
+        "region": region,
+        "accounts_checked": 1,
+        "services_checked": services_checked,
+        "cluster_snapshots_checked": snapshots_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
