@@ -12445,3 +12445,281 @@ def audit_aws_s3ownership_iamsession_ec2monitoring_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_elasticsearch_release_lifecycle(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key Elasticsearch release lifecycle JSON."""
+    import httpx
+
+    url = "https://endoflife.date/api/elasticsearch.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("elasticsearch_lifecycle_response_too_large")
+    raw = resp.json()
+    if not isinstance(raw, list):
+        raise ValueError("elasticsearch_lifecycle_unexpected_payload")
+
+    by_cycle: dict[str, dict] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        cycle = str(item.get("cycle") or "").strip()
+        if not cycle:
+            continue
+        eol_val = item.get("eol")
+        eol_str = "" if isinstance(eol_val, bool) else str(eol_val or "")
+        lts_val = item.get("lts")
+        # endoflife.date reports lts as a bool, or as the date LTS status began/ended.
+        lts = bool(lts_val) if isinstance(lts_val, (bool, str)) else False
+        by_cycle[cycle] = {
+            "cycle": cycle,
+            "eol": eol_str,
+            "eol_flag": bool(eol_val) if isinstance(eol_val, bool) else False,
+            "latest": str(item.get("latest") or ""),
+            "lts": lts,
+        }
+
+    return {
+        "schema": "mmit.server.elasticsearch_release_lifecycle.v1",
+        "source_url": url,
+        "cycle_count": len(by_cycle),
+        "by_cycle": by_cycle,
+    }
+
+
+def audit_elasticsearch_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_cycle: dict | None = None,
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit Elasticsearch search server fleet against live release lifecycle data (EOL, patch drift, non-LTS)."""
+    import re as _re
+
+    cycles = by_cycle if isinstance(by_cycle, dict) else fetch_elasticsearch_release_lifecycle()["by_cycle"]
+    today = str(as_of_date or "2026-12-28")
+    findings: list[dict] = []
+    # Only flag non-LTS when the feed has at least one LTS branch.
+    feed_has_lts = any(bool(c.get("lts")) for c in cycles.values() if isinstance(c, dict))
+
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        m = _re.match(r"^(\d+\.\d+)", ver)
+        cycle = m.group(1) if m else ""
+        info = cycles.get(cycle) if cycle else None
+        # Older Elasticsearch cycles, such as 6 and 7, are listed by major version only.
+        if not info and cycle:
+            major = cycle.split(".")[0]
+            if major in cycles:
+                cycle = major
+                info = cycles[major]
+        if not info:
+            findings.append({"severity": "critical", "type": "elasticsearch_eol_or_unknown_cycle",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+            continue
+        eol_str = str(info.get("eol") or "")
+        if bool(info.get("eol_flag")) or (bool(eol_str) and eol_str < today):
+            findings.append({"severity": "critical", "type": "elasticsearch_eol_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle, "eol_date": eol_str})
+            continue
+        if feed_has_lts and not bool(info.get("lts")):
+            findings.append({"severity": "low", "type": "elasticsearch_non_lts_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+        latest = str(info.get("latest") or "")
+        if latest:
+            v_nums = tuple(int(x) for x in _re.findall(r"\d+", ver)[:3])
+            l_nums = tuple(int(x) for x in _re.findall(r"\d+", latest)[:3])
+            if v_nums < l_nums:
+                findings.append({"severity": "high", "type": "elasticsearch_patch_drift",
+                                 "host": host, "installed_version": ver, "latest_version": latest})
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.elasticsearch_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_cognitoidpool_kmsgrants_ddbpolicy_posture(
+    *,
+    cognito_identity_client: object,
+    kms_client: object,
+    dynamodb_client: object,
+    region: str = "us-east-1",
+    trusted_account_ids: list[str] | tuple[str, ...] = (),
+) -> dict:
+    """Audit AWS Cognito guest identity access, cross-account KMS grants, and public DynamoDB resource policies.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    import json as _json
+
+    findings: list[dict] = []
+    identity_pools_checked = 0
+    kms_keys_checked = 0
+    tables_checked = 0
+    trusted = {str(a) for a in (trusted_account_ids or ())}
+
+    pool_kw: dict = {"MaxResults": 60}
+    while True:
+        page = cognito_identity_client.list_identity_pools(**pool_kw) or {}
+        for pool in page.get("IdentityPools") or []:
+            identity_pools_checked += 1
+            pid = str(pool.get("IdentityPoolId") or "")
+            detail = cognito_identity_client.describe_identity_pool(IdentityPoolId=pid) or {}
+            if detail.get("AllowUnauthenticatedIdentities"):
+                findings.append({"severity": "medium", "type": "aws_cognito_identity_pool_unauthenticated_access",
+                                 "region": region, "resource_id": pid,
+                                 "identity_pool_name": str(detail.get("IdentityPoolName") or pool.get("IdentityPoolName") or "")})
+        token = page.get("NextToken")
+        if not token:
+            break
+        pool_kw = {"MaxResults": 60, "NextToken": token}
+
+    sensitive_ops = {
+        "Decrypt", "Encrypt", "ReEncryptFrom", "ReEncryptTo", "GenerateDataKey",
+        "GenerateDataKeyWithoutPlaintext", "GenerateDataKeyPair", "GenerateDataKeyPairWithoutPlaintext",
+        "Sign", "GenerateMac", "DeriveSharedSecret", "GetSecretValue", "CreateGrant",
+    }
+    key_kw: dict = {}
+    while True:
+        page = kms_client.list_keys(**key_kw) or {}
+        for key in page.get("Keys") or []:
+            kid = str(key.get("KeyId") or "")
+            meta = (kms_client.describe_key(KeyId=kid) or {}).get("KeyMetadata") or {}
+            if str(meta.get("KeyManager") or "CUSTOMER") != "CUSTOMER":
+                continue
+            kms_keys_checked += 1
+            arn = str(meta.get("Arn") or key.get("KeyArn") or "")
+            arn_parts = arn.split(":", 5)
+            owner = str(meta.get("AWSAccountId") or (arn_parts[4] if len(arn_parts) == 6 else ""))
+            if not owner:
+                raise ValueError("aws_kms_key_owner_unknown")
+            grant_kw: dict = {"KeyId": kid}
+            while True:
+                grants = kms_client.list_grants(**grant_kw) or {}
+                for grant in grants.get("Grants") or []:
+                    principal = str(grant.get("GranteePrincipal") or "")
+                    if not principal:
+                        continue  # Service-principal grants are made to AWS services.
+                    parts = principal.split(":", 5)
+                    account = parts[4] if len(parts) == 6 and parts[0] == "arn" else principal
+                    if account != owner and account not in trusted:
+                        ops = sorted(str(o) for o in (grant.get("Operations") or []))
+                        severity = "high" if any(o in sensitive_ops for o in ops) or principal == "*" else "medium"
+                        findings.append({"severity": severity, "type": "aws_kms_grant_external_account",
+                                         "region": region, "resource_id": kid,
+                                         "grant_id": str(grant.get("GrantId") or ""),
+                                         "grantee_principal": principal, "operations": ops})
+                marker = grants.get("NextMarker")
+                if not grants.get("Truncated") or not marker:
+                    break
+                grant_kw = {"KeyId": kid, "Marker": marker}
+        marker = page.get("NextMarker")
+        if not page.get("Truncated") or not marker:
+            break
+        key_kw = {"Marker": marker}
+
+    table_kw: dict = {}
+    while True:
+        page = dynamodb_client.list_tables(**table_kw) or {}
+        for table_name in page.get("TableNames") or []:
+            tables_checked += 1
+            name = str(table_name)
+            table = (dynamodb_client.describe_table(TableName=name) or {}).get("Table") or {}
+            arn = str(table.get("TableArn") or "")
+            if not arn:
+                raise ValueError("aws_dynamodb_table_arn_missing")
+            try:
+                result = dynamodb_client.get_resource_policy(ResourceArn=arn) or {}
+            except Exception as exc:
+                response = getattr(exc, "response", None)
+                error = response.get("Error") if isinstance(response, dict) else None
+                if not isinstance(error, dict) or error.get("Code") != "PolicyNotFoundException":
+                    raise
+                continue
+            raw_policy = result.get("Policy")
+            if not raw_policy:
+                continue
+            policy = _json.loads(raw_policy) if isinstance(raw_policy, str) else raw_policy
+            if not isinstance(policy, dict):
+                raise ValueError("aws_dynamodb_resource_policy_unexpected_payload")
+            statements = policy.get("Statement") or []
+            if isinstance(statements, dict):
+                statements = [statements]
+            public = False
+            for stmt in statements:
+                if not isinstance(stmt, dict) or stmt.get("Effect") != "Allow":
+                    continue
+                principal = stmt.get("Principal")
+                principals = principal.get("AWS") if isinstance(principal, dict) else principal
+                if isinstance(principals, str):
+                    principals = [principals]
+                wildcard = isinstance(principals, list) and "*" in principals
+                if not wildcard and "NotPrincipal" not in stmt:
+                    continue
+                conditions = stmt.get("Condition") or {}
+                restricted = False
+                if isinstance(conditions, dict):
+                    for operator, values in conditions.items():
+                        # Only positive, restrictive conditions make a wildcard principal non-public.
+                        if str(operator) not in ("StringEquals", "StringLike", "ArnEquals", "ArnLike", "IpAddress"):
+                            continue
+                        if not isinstance(values, dict):
+                            continue
+                        for cond_key, cond_val in values.items():
+                            ck = str(cond_key).lower()
+                            op = str(operator)
+                            allowed = (
+                                (op == "IpAddress" and ck in ("aws:sourceip", "aws:vpcsourceip"))
+                                or (op != "IpAddress" and ck in (
+                                    "aws:principalaccount", "aws:principalarn", "aws:principalorgid",
+                                    "aws:principalorgpaths", "aws:sourceaccount", "aws:sourcearn",
+                                    "aws:sourceorgid", "aws:sourceorgpaths", "aws:sourcevpc",
+                                    "aws:sourcevpce", "aws:userid", "aws:principalservicename",
+                                ))
+                            )
+                            vals = cond_val if isinstance(cond_val, list) else [cond_val]
+                            if allowed and vals and all(
+                                isinstance(v, str) and v.strip()
+                                and v.strip() not in ("0.0.0.0/0", "::/0")
+                                and "*" not in v and "?" not in v
+                                for v in vals
+                            ):
+                                restricted = True
+                public = public or not restricted
+            if public:
+                findings.append({"severity": "high", "type": "aws_dynamodb_table_public_resource_policy",
+                                 "region": region, "resource_id": name})
+        token = page.get("LastEvaluatedTableName")
+        if not token:
+            break
+        table_kw = {"ExclusiveStartTableName": token}
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_cognitoidpool_kmsgrants_ddbpolicy_posture.v1",
+        "region": region,
+        "identity_pools_checked": identity_pools_checked,
+        "kms_keys_checked": kms_keys_checked,
+        "tables_checked": tables_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

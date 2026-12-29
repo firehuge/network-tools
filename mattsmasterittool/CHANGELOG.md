@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [39.7.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon BIOS integrity measurement auditor:**
+  - Added the NIST SP 800-155 BIOS integrity measurement and measured-boot attestation auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v89:**
+  - Added Enterprise Certification Pack v89, rolling up the NIST SP 800-175A cryptographic standards and security-strength governance, ISO/IEC 29151 PII protection controls, and NIST SP 800-155 BIOS integrity measurement programs.
+- **Server Elasticsearch lifecycle and AWS Cognito guest identity, KMS cross-account grants and DynamoDB public resource policy posture auditing:**
+  - Added live, keyless Elasticsearch release lifecycle auditing, with search fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS Cognito guest identity, KMS cross-account grants, and DynamoDB public resource policy posture auditor.
+- **Firewall auditors:**
+  - Added FWV277A-FWV277D: live Cloudflare DNS-over-HTTPS MR record checks, and AWS Service Catalog sharing, Budgets notifications, and ELBv2 desync mitigation sandbox firewall auditors.
+
 ## [39.6.0-beta.1] - 2026-12-28
 
 ### Highlights

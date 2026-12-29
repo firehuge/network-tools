@@ -13384,6 +13384,146 @@ def v88_devsecops_pia_hsn_rollups(org_id=None):
     return out
 
 
+
+V89_MILESTONE = "38.2.0-beta.1"
+V89_FRAMEWORKS_ADDED = [
+    "NIST SP 800-175A Cryptographic Standards & Security-Strength Governance programs: all Federal Data-in-Transit and Data-at-Rest Cipher Suites Meet at Least 128-Bit Effective Security Strength, SHA-1 Signatures, 3DES, RC4 and RSA-1024 Keys Fully Retired From Production Endpoints and Archives, cryptographic Modules Operate in FIPS 140-3 Approved Mode With Active CMVP Certificate Tracking, asymmetric Key Sizes and Symmetric Cryptoperiods Match Data Sensitivity and Long-Term Protection Horizons, only NIST-Approved SHA-2/SHA-3 Hashes, HMAC and AEAD Cipher Modes Such as AES-GCM Are Permitted, enterprise Cryptographic Inventory Catalogs Every Algorithm, Library, Key Length and Owner for Rapid Rotation, deterministic Random Bit Sources Use NIST SP 800-90A/B/C Compliant Entropy With Health-Test Logging, annual Cryptographic Transition Reviews Track NIST Deprecation Schedules and PQC Readiness Milestones, and quarterly NIST SP 800-175A Cryptographic Standards and Security-Strength Governance Review Completed Within 90 Days and System Type Checks",
+    "ISO/IEC 29151 PII Protection Controls & Data-Processor Safeguards programs: all PII Fields and Datasets Carry Standardized Sensitivity Labels and Handling Rules per ISO/IEC 29151, non-Production Environments Use Synthetic or Masked Datasets and Production Queries Enforce Field Minimization, PII Stores, Backups, and Inter-Service Transfers Use FIPS-Approved Encryption with Isolated Key Management, role-Based Access to PII Enforces Strict Need-to-Know Permissions with Quarterly Entitlement Recertification, read, Export, and Modification Events on PII Records Are Logged with Actor Identity to Tamper-Evident Storage, third-Party PII Processors Operate Under Signed Data-Processing Addenda with Sub-Processor Approval Rules, PII Exceeding Approved Retention Windows Is Purged via Cryptographic Erasure or NIST SP 800-88 Sanitization, PII Breach Triage, Supervisory Notification Timelines, and Principal Notice Workflows Are Drilled Semi-Annually, and quarterly ISO/IEC 29151 PII Protection Controls and Data-Processor Safeguards Review Completed Within 90 Days and System Type Checks",
+    "NIST SP 800-155 BIOS Integrity Measurement & Measured-Boot Attestation programs: hardware Core Root of Trust for Measurement (CRTM) Measures BIOS/UEFI Firmware Before Execution per NIST SP 800-155, TPM 2.0 PCR 0 Through PCR 7 Registers and TCG Boot Event Logs Are Recorded on Every Cold Boot, signed TCG Reference Integrity Manifests (RIM) from Hardware Vendors Are Ingested for Baseline Comparison, remote Attestation Verifiers Inspect Signed TPM Quotes Against Approved PCR Golden Baselines Before Network Join, PCIe Option ROMs, NIC Boot Firmware, and Pre-Boot Drivers Are Measured into PCR 2/3 with Allowlists, UEFI Secure Boot PK/KEK/db/dbx Revocation Lists Are Kept Current Across Bare-Metal Fleets, hosts Failing PCR Attestation or Showing Unauthorized BIOS Hash Drift Are Isolated to Remediation VLANs, all TPM Attestation Verdicts, PCR Event Logs, and Firmware Hash Baselines Are Archived to SIEM for Audit, and quarterly NIST SP 800-155 BIOS Integrity Measurement and Measured-Boot Attestation Review Completed Within 90 Days and System Type Checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V89_TABLES = {
+    "nist800175a_crypto_strength": "k_govcon_nist800175a_crypto_strength_audits",
+    "iso29151_pii_controls": "k_govcon_iso29151_pii_controls_audits",
+    "nist800155_bios_integrity_meas": "k_govcon_nist800155_bios_integrity_meas_audits",
+}
+V89_BUILDERS = {
+    "nist800175a_crypto_strength": "build_v5010_nist800175a_crypto_strength_audits",
+    "iso29151_pii_controls": "build_v5020_iso29151_pii_controls_audits",
+    "nist800155_bios_integrity_meas": "build_v5030_nist800155_bios_integrity_meas_audits",
+}
+V89_AUDIT_ENDPOINTS = {
+    "nist800175a_crypto_strength": "/api/v1/kcontracts/nist800175a-crypto-strength-audits",
+    "iso29151_pii_controls": "/api/v1/kcontracts/iso29151-pii-controls-audits",
+    "nist800155_bios_integrity_meas": "/api/v1/kcontracts/nist800155-bios-integrity-meas-audits",
+}
+# (output key, summary key, kind) per register. The v5010-v5030 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V89_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V89_CONTROL_PREFIXES = {
+    "nist800175a_crypto_strength": "CSG-",
+    "iso29151_pii_controls": "PPC-",
+    "nist800155_bios_integrity_meas": "BIM-",
+}
+
+
+def _v89_summary(group, org):
+    """Return the auditor summary for one v89 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V89_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v5010-v5030 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V89_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v89_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v89_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v89_crypto_pii_bios_rollups(org_id=None):
+    """Live 38.2.0-beta.1 rollups for the caller organization: NIST SP 800-175A Cryptographic Standards & Security-Strength Governance programs; ISO/IEC 29151 PII Protection Controls & Data-Processor Safeguards programs; and NIST SP 800-155 BIOS Integrity Measurement & Measured-Boot Attestation programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v89_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V89_MILESTONE,
+        "cert_pack_tier": "v89",
+    }
+    blocks = {}
+    for group in V89_TABLES:
+        summ = _v89_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V89_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v5010-v5030 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v89_control_counts(summ, V89_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V89_TABLES[group]))
+        block["audit_endpoint"] = V89_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V89_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V89_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v89_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V89_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V89_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V89_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V89_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v89_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V89_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V89_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -13485,6 +13625,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v86 = v86_threat_siem_5g_rollups(org_id)
     v87 = v87_cloudapi_vrot_privacy_rollups(org_id)
     v88 = v88_devsecops_pia_hsn_rollups(org_id)
+    v89 = v89_crypto_pii_bios_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -13609,6 +13750,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v86_milestone": V86_MILESTONE,
         "v87_milestone": V87_MILESTONE,
         "v88_milestone": V88_MILESTONE,
+        "v89_milestone": V89_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -13725,6 +13867,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v86_threat_siem_5g_rollups": v86,
         "v87_cloudapi_vrot_privacy_rollups": v87,
         "v88_devsecops_pia_hsn_rollups": v88,
+        "v89_crypto_pii_bios_rollups": v89,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -14607,6 +14750,11 @@ def render_certification_pack_markdown(rep):
          (("nist800204c_devsecops_cicd", "NIST SP 800-204C DevSecOps primitives and microservice CI/CD attestation"),
           ("iso29134_privacy_impact_pia", "ISO/IEC 29134 privacy impact assessment (PIA) methodology and governance"),
           ("nist8441_hybrid_satellite_hsn", "NIST IR 8441 hybrid satellite network (HSN) and space ground-segment cybersecurity"))),
+        ("v89", "v89_crypto_pii_bios_rollups",
+         "NIST SP 800-175A Cryptographic Standards & Security-Strength Governance, ISO/IEC 29151 PII Protection Controls & Data-Processor Safeguards & NIST SP 800-155 BIOS Integrity Measurement & Measured-Boot Attestation Rollup",
+         (("nist800175a_crypto_strength", "NIST SP 800-175A cryptographic standards and security-strength governance"),
+          ("iso29151_pii_controls", "ISO/IEC 29151 PII protection controls and data-processor safeguards"),
+          ("nist800155_bios_integrity_meas", "NIST SP 800-155 BIOS integrity measurement and measured-boot attestation"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

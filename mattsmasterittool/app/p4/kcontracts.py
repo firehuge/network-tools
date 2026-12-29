@@ -835,6 +835,7 @@ def migrate():
         ensure_nist8441_hybrid_satellite_hsn_audits_table()
         ensure_nist800175a_crypto_strength_audits_table()
         ensure_iso29151_pii_controls_audits_table()
+        ensure_nist800155_bios_integrity_meas_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -130645,3 +130646,496 @@ def api_kcontracts_iso29151_pii_controls_audits(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-iso29151-pii-controls-audits.md"'},
         )
     return JSONResponse(report)
+
+
+# ---------------- v50.30 GovCon / Enterprise NIST SP 800-155 BIOS Integrity Measurement & Measured-Boot Attestation Auditor ----------------
+NIST800155_BIOS_INTEGRITY_MEAS_TABLE = "k_govcon_nist800155_bios_integrity_meas_audits"
+
+
+NIST800155_BIOS_INTEGRITY_MEAS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800155_bios_integrity_meas_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    cr_rtm_hardware_root_enabled INTEGER DEFAULT 1,
+    tpm2_pcr0_pcr7_event_log_sealed INTEGER DEFAULT 1,
+    vendor_rim_reference_manifest_verified INTEGER DEFAULT 1,
+    remote_boot_attestation_quote_checked INTEGER DEFAULT 1,
+    option_rom_preboot_driver_measured INTEGER DEFAULT 1,
+    uefi_secure_boot_dbx_revocation_current INTEGER DEFAULT 1,
+    boot_measurement_drift_quarantine_active INTEGER DEFAULT 1,
+    boot_integrity_telemetry_siem_archived INTEGER DEFAULT 1,
+    measured_host_count REAL NOT NULL DEFAULT 0,
+    rim_baseline_count REAL NOT NULL DEFAULT 0,
+    last_bios_meas_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800155_bios_integrity_meas_audits_org_key
+    ON k_govcon_nist800155_bios_integrity_meas_audits (org_id, audit_key);
+"""
+
+
+NIST800155_BIOS_INTEGRITY_MEAS_SYSTEM_TYPES = (
+    "federal_civilian_bios_integrity_meas", "defense_mission_bios_integrity_meas",
+    "enterprise_corporate_bios_integrity_meas", "healthcare_clinical_bios_integrity_meas",
+    "contractor_shared_service_bios_integrity_meas",
+)
+
+
+NIST800155_BIOS_INTEGRITY_MEAS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800155_BIOS_INTEGRITY_MEAS_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800155_BIOS_INTEGRITY_MEAS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800155_BIOS_INTEGRITY_MEAS_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800155_BIOS_INTEGRITY_MEAS_CONTROLS = (
+    ("BIM-R01", "Hardware Core Root of Trust for Measurement (CRTM) Measures BIOS/UEFI Firmware Before Execution per NIST SP 800-155",
+     "NIST-800-155-S3"),
+    ("BIM-R02", "TPM 2.0 PCR 0 Through PCR 7 Registers and TCG Boot Event Logs Are Recorded on Every Cold Boot",
+     "TCG-PC-CLIENT-2.0"),
+    ("BIM-R03", "Signed TCG Reference Integrity Manifests (RIM) from Hardware Vendors Are Ingested for Baseline Comparison",
+     "TCG-RIM-1.0"),
+    ("BIM-R04", "Remote Attestation Verifiers Inspect Signed TPM Quotes Against Approved PCR Golden Baselines Before Network Join",
+     "NIST-800-155-S4"),
+    ("BIM-R05", "PCIe Option ROMs, NIC Boot Firmware, and Pre-Boot Drivers Are Measured into PCR 2/3 with Allowlists",
+     "TCG-PC-CLIENT-2.0"),
+    ("BIM-R06", "UEFI Secure Boot PK/KEK/db/dbx Revocation Lists Are Kept Current Across Bare-Metal Fleets",
+     "NIST-800-193-PFR"),
+    ("BIM-R07", "Hosts Failing PCR Attestation or Showing Unauthorized BIOS Hash Drift Are Isolated to Remediation VLANs",
+     "NIST-800-53-CM-2"),
+    ("BIM-R08", "All TPM Attestation Verdicts, PCR Event Logs, and Firmware Hash Baselines Are Archived to SIEM for Audit",
+     "NIST-800-53-SI-7"),
+    ("BIM-R09", "Quarterly NIST SP 800-155 BIOS Integrity Measurement and Measured-Boot Attestation Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-155-S5"),
+)
+
+
+NIST800155_BIOS_INTEGRITY_MEAS_CLAUSE_REFS = [
+    "NIST-800-155-S3",
+    "NIST-800-155-S4",
+    "NIST-800-155-S5",
+    "TCG-PC-CLIENT-2.0",
+    "TCG-RIM-1.0",
+    "NIST-800-193-PFR",
+    "NIST-800-53-SI-7",
+    "NIST-800-53-CM-2",
+]
+
+
+
+def ensure_nist800155_bios_integrity_meas_audits_table() -> None:
+    """Create k_govcon_nist800155_bios_integrity_meas_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800155_BIOS_INTEGRITY_MEAS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _bim5030_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Bios-Integrity-Meas, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _bim5030_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _bim5030_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, cr_rtm_hardware_root_enabled, tpm2_pcr0_pcr7_event_log_sealed, vendor_rim_reference_manifest_verified, "
+        "remote_boot_attestation_quote_checked, option_rom_preboot_driver_measured, uefi_secure_boot_dbx_revocation_current, "
+        "boot_measurement_drift_quarantine_active, boot_integrity_telemetry_siem_archived, measured_host_count, rim_baseline_count, "
+        "last_bios_meas_review_date, notes, updated_at "
+        "FROM k_govcon_nist800155_bios_integrity_meas_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _bim5030_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5030_nist800155_bios_integrity_meas_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-155 BIOS integrity measurement and measured-boot attestation posture across
+    federal civilian BIOS integrity measurement, defense mission BIOS integrity measurement, enterprise corporate BIOS integrity measurement, healthcare clinical
+    BIOS integrity measurement and contractor shared service BIOS integrity measurement system types for NIST SP 800-155 BIOS integrity measurement guidance,
+    TCG PC Client and RIM specifications, NIST SP 800-193 and NIST SP 800-53 (public framework IDs and clause references only):
+    BIM-R01 hardware core root of trust for measurement (CRTM) measures BIOS/UEFI firmware before execution per NIST SP 800-155 (NIST-800-155-S3);
+    BIM-R02 TPM 2.0 PCR 0 through PCR 7 registers and TCG boot event logs are recorded on every cold boot (TCG-PC-CLIENT-2.0);
+    BIM-R03 signed TCG reference integrity manifests (RIM) from hardware vendors are ingested for baseline comparison (TCG-RIM-1.0);
+    BIM-R04 remote attestation verifiers inspect signed TPM quotes against approved PCR golden baselines before network join (NIST-800-155-S4);
+    BIM-R05 PCIe option ROMs, NIC boot firmware, and pre-boot drivers are measured into PCR 2/3 with allowlists (TCG-PC-CLIENT-2.0);
+    BIM-R06 UEFI Secure Boot PK/KEK/db/dbx revocation lists are kept current across bare-metal fleets (NIST-800-193-PFR);
+    BIM-R07 hosts failing PCR attestation or showing unauthorized BIOS hash drift are isolated to remediation VLANs (NIST-800-53-CM-2);
+    BIM-R08 all TPM attestation verdicts, PCR event logs, and firmware hash baselines are archived to SIEM for audit (NIST-800-53-SI-7);
+    BIM-R09 quarterly NIST SP 800-155 BIOS integrity measurement and measured-boot attestation review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of BIM-R01 through BIM-R08 is not enabled, sealed, verified, checked, measured, current, active, or archived.
+    At risk: last quarterly NIST SP 800-155 BIOS integrity measurement and measured-boot attestation review missing or more than
+    90 days old (bios_meas_review_age_days > 90), or a system type outside
+    federal_civilian_bios_integrity_meas/defense_mission_bios_integrity_meas/enterprise_corporate_bios_integrity_meas/
+    healthcare_clinical_bios_integrity_meas/contractor_shared_service_bios_integrity_meas.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _bim5030_norm(system_type)
+    if type_filter not in NIST800155_BIOS_INTEGRITY_MEAS_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _bim5030_norm(status)
+    if status_filter not in NIST800155_BIOS_INTEGRITY_MEAS_STATUSES:
+        status_filter = ""
+    severity_filter = _bim5030_norm(severity)
+    if severity_filter not in NIST800155_BIOS_INTEGRITY_MEAS_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _bim5030_rows(s, org_filter)
+        if rows:
+            links = _bim5030_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _bim5030_norm(r.get("system_type"))
+        pdp = _bim5030_flag(r.get("cr_rtm_hardware_root_enabled"), 1)
+        pip = _bim5030_flag(r.get("tpm2_pcr0_pcr7_event_log_sealed"), 1)
+        pap = _bim5030_flag(r.get("vendor_rim_reference_manifest_verified"), 1)
+        deny = _bim5030_flag(r.get("remote_boot_attestation_quote_checked"), 1)
+        fresh = _bim5030_flag(r.get("option_rom_preboot_driver_measured"), 1)
+        unit = _bim5030_flag(r.get("uefi_secure_boot_dbx_revocation_current"), 1)
+        log = _bim5030_flag(r.get("boot_measurement_drift_quarantine_active"), 1)
+        sod = _bim5030_flag(r.get("boot_integrity_telemetry_siem_archived"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("measured_host_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("rim_baseline_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_bios_meas_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800155_BIOS_INTEGRITY_MEAS_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "cr_rtm_hardware_root_not_enabled": bool(pdp == 0),
+            "tpm2_pcr0_pcr7_event_log_not_sealed": bool(pip == 0),
+            "vendor_rim_reference_manifest_not_verified": bool(pap == 0),
+            "remote_boot_attestation_quote_not_checked": bool(deny == 0),
+            "option_rom_preboot_driver_not_measured": bool(fresh == 0),
+            "uefi_secure_boot_dbx_revocation_not_current": bool(unit == 0),
+            "boot_measurement_drift_quarantine_not_active": bool(log == 0),
+            "boot_integrity_telemetry_siem_not_archived": bool(sod == 0),
+            "stale_bios_meas_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800155_BIOS_INTEGRITY_MEAS_SYSTEM_TYPES),
+        }
+        nc_keys = ("cr_rtm_hardware_root_not_enabled", "tpm2_pcr0_pcr7_event_log_not_sealed",
+                   "vendor_rim_reference_manifest_not_verified", "remote_boot_attestation_quote_not_checked",
+                   "option_rom_preboot_driver_not_measured", "uefi_secure_boot_dbx_revocation_not_current",
+                   "boot_measurement_drift_quarantine_not_active", "boot_integrity_telemetry_siem_not_archived")
+        ar_keys = ("stale_bios_meas_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "BIM-R01": "fail" if flags["cr_rtm_hardware_root_not_enabled"] else "pass",
+            "BIM-R02": "fail" if flags["tpm2_pcr0_pcr7_event_log_not_sealed"] else "pass",
+            "BIM-R03": "fail" if flags["vendor_rim_reference_manifest_not_verified"] else "pass",
+            "BIM-R04": "fail" if flags["remote_boot_attestation_quote_not_checked"] else "pass",
+            "BIM-R05": "fail" if flags["option_rom_preboot_driver_not_measured"] else "pass",
+            "BIM-R06": "fail" if flags["uefi_secure_boot_dbx_revocation_not_current"] else "pass",
+            "BIM-R07": "fail" if flags["boot_measurement_drift_quarantine_not_active"] else "pass",
+            "BIM-R08": "fail" if flags["boot_integrity_telemetry_siem_not_archived"] else "pass",
+            "BIM-R09": ("at_risk" if (flags["stale_bios_meas_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["cr_rtm_hardware_root_not_enabled"]:
+            add_finding("BIM-R01", "critical", "BIM-R01",
+                        f"{label}: hardware core root of trust for measurement (CRTM) does not measure BIOS/UEFI firmware before execution per NIST SP 800-155 (NIST-800-155-S3) (measured hosts {policy_n}; RIM baselines {pdp_n})",
+                        "NIST-800-155-S3",
+                        "Enable the hardware core root of trust for measurement (CRTM) so BIOS/UEFI firmware is measured before execution per NIST SP 800-155")
+        if flags["tpm2_pcr0_pcr7_event_log_not_sealed"]:
+            add_finding("BIM-R02", "high", "BIM-R02",
+                        f"{label}: TPM 2.0 PCR 0 through PCR 7 registers and TCG boot event logs are not "
+                        f"recorded on every cold boot (TCG-PC-CLIENT-2.0)",
+                        "TCG-PC-CLIENT-2.0",
+                        "Record TPM 2.0 PCR 0 through PCR 7 registers and TCG boot event logs on every cold boot")
+        if flags["vendor_rim_reference_manifest_not_verified"]:
+            add_finding("BIM-R03", "critical", "BIM-R03",
+                        f"{label}: signed TCG reference integrity manifests (RIM) from hardware vendors are not "
+                        f"ingested for baseline comparison (TCG-RIM-1.0)",
+                        "TCG-RIM-1.0",
+                        "Ingest signed TCG reference integrity manifests (RIM) from hardware vendors for baseline comparison")
+        if flags["remote_boot_attestation_quote_not_checked"]:
+            add_finding("BIM-R04", "high", "BIM-R04",
+                        f"{label}: remote attestation verifiers do not "
+                        f"inspect signed TPM quotes against approved PCR golden baselines before network join (NIST-800-155-S4)",
+                        "NIST-800-155-S4",
+                        "Have remote attestation verifiers inspect signed TPM quotes against approved PCR golden baselines before network join")
+        if flags["option_rom_preboot_driver_not_measured"]:
+            add_finding("BIM-R05", "high", "BIM-R05",
+                        f"{label}: PCIe option ROMs, NIC boot firmware, and pre-boot drivers are not "
+                        f"measured into PCR 2/3 with allowlists (TCG-PC-CLIENT-2.0)",
+                        "TCG-PC-CLIENT-2.0",
+                        "Measure PCIe option ROMs, NIC boot firmware, and pre-boot drivers into PCR 2/3 with allowlists")
+        if flags["uefi_secure_boot_dbx_revocation_not_current"]:
+            add_finding("BIM-R06", "high", "BIM-R06",
+                        f"{label}: UEFI Secure Boot PK/KEK/db/dbx revocation lists are not "
+                        f"kept current across bare-metal fleets (NIST-800-193-PFR)",
+                        "NIST-800-193-PFR",
+                        "Keep UEFI Secure Boot PK/KEK/db/dbx revocation lists current across bare-metal fleets")
+        if flags["boot_measurement_drift_quarantine_not_active"]:
+            add_finding("BIM-R07", "high", "BIM-R07",
+                        f"{label}: hosts failing PCR attestation or showing unauthorized BIOS hash drift are not "
+                        f"isolated to remediation VLANs (NIST-800-53-CM-2)",
+                        "NIST-800-53-CM-2",
+                        "Isolate hosts failing PCR attestation or showing unauthorized BIOS hash drift to remediation VLANs")
+        if flags["boot_integrity_telemetry_siem_not_archived"]:
+            add_finding("BIM-R08", "critical", "BIM-R08",
+                        f"{label}: TPM attestation verdicts, PCR event logs, and firmware hash baselines are not "
+                        f"all archived to SIEM for audit (NIST-800-53-SI-7)",
+                        "NIST-800-53-SI-7",
+                        "Archive all TPM attestation verdicts, PCR event logs, and firmware hash baselines to SIEM for audit")
+        if flags["stale_bios_meas_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("BIM-R09", "medium", "BIM-R09",
+                        f"{label}: last quarterly NIST SP 800-155 BIOS integrity measurement and measured-boot attestation review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-155-S5",
+                        "Complete the quarterly NIST SP 800-155 BIOS integrity measurement and measured-boot attestation review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("BIM-R09", "medium", "BIM-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-155 BIOS integrity measurement and measured-boot attestation system type",
+                        "NIST-800-155-S5",
+                        "Set the system type to federal_civilian_bios_integrity_meas, defense_mission_bios_integrity_meas, "
+                        "enterprise_corporate_bios_integrity_meas, healthcare_clinical_bios_integrity_meas or contractor_shared_service_bios_integrity_meas")
+
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "cr_rtm_hardware_root_enabled": pdp,
+            "tpm2_pcr0_pcr7_event_log_sealed": pip,
+            "vendor_rim_reference_manifest_verified": pap,
+            "remote_boot_attestation_quote_checked": deny,
+            "option_rom_preboot_driver_measured": fresh,
+            "uefi_secure_boot_dbx_revocation_current": unit,
+            "boot_measurement_drift_quarantine_active": log,
+            "boot_integrity_telemetry_siem_archived": sod,
+            "measured_host_count": policy_n,
+            "rim_baseline_count": pdp_n,
+            "last_bios_meas_review_date": r.get("last_bios_meas_review_date"),
+            "bios_meas_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800155_BIOS_INTEGRITY_MEAS_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800155_BIOS_INTEGRITY_MEAS_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800155_BIOS_INTEGRITY_MEAS_CLAUSE_REFS),
+    }
+
+
+def render_v5030_nist800155_bios_integrity_meas_markdown(report: dict) -> str:
+    """Render the NIST SP 800-155 BIOS integrity measurement and measured-boot attestation audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-155 BIOS Integrity Measurement and Measured-Boot Attestation Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800155-bios-integrity-meas-audits")
+def api_kcontracts_nist800155_bios_integrity_meas_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5030_nist800155_bios_integrity_meas_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5030_nist800155_bios_integrity_meas_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800155-bios-integrity-meas-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v50.10 GovCon / Enterprise NIST SP 800-175A Cryptographic Standards & Security-Strength Governance Auditor ----------------
+NIST800175A_CRYPTO_STRENGTH_TABLE = "k_govcon_nist800175a_crypto_strength_audits"
+
+
