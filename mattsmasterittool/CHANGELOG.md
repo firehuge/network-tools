@@ -9,7 +9,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 ## [40.4.0-beta.1] - 2026-12-29
 
 ### Security
-- Require the proxy key for client certificate sign-in, and enforce CSRF checks on state-changing requests received through the web server. Custom scripts that change data through the web server without their own credential now get a 403 and need an API token.
+- **Client certificate sign-in:** On affected sites, this problem could let someone sign in as another user. Only sites with client certificate sign-in turned on and a trusted proxy list set are affected. First, make sure an administrator can sign in with a password. Then upgrade right away, and replace the web server configuration. Certificate sign-in stays off until that is done. See the Upgrades chapter of the user guide (https://github.com/firehuge/network-tools/blob/main/mattsmasterittool/docs/user-guide/20-upgrades.md#security-fix-for-client-certificate-sign-in).
+- Protect against forged requests whenever a request through the web server changes data. Custom scripts that change data through the web server without their own credential now receive a 403 error and need an API token.
 - Trust forwarded client addresses only from the bundled container proxy.
 - Keep HR case details inside a signed-in HR session. HR case numbers, categories such as "termination", and whether a case had an HR owner were visible to compliance:read tokens, administrators, ISSOs and auditors from 11.5.0-beta.1 through 40.3.0-beta.1, not note contents or staff names. The four checks now need a signed-in HR group member, API tokens cannot call them, and scores may shift. Review those tokens and any reports already shared. The audit log still shows HR case numbers and actions to administrators, auditors and audit:read tokens.
 - Refuse tokens from disabled API clients.
@@ -21,6 +22,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Stop the availability report failing when rendered as Markdown.
 - Match proxy upload limits to the application.
 - Correct the FAQ lockout wording. A lockout is not a fixed 15 minutes.
+- 40.4 fixes the Podman and SELinux problem in 40.3, where the bundled web server could not read its configuration.
 
 ### Added
 - Local command to reset a lost administrator password.
@@ -33,8 +35,16 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 ### Notes
 - SAML sign-in is untested with a real identity provider and may still fail.
 - Docker itself and replacing the web server config on a regular Linux install were not tested.
-- On 40.3 with Podman and SELinux the bundled nginx could not read its config.
 - Some guide screenshots still show 40.0 layouts.
+
+### Tests
+The full suite of 1,513 test files was run on the combined 40.4 build before the last small fixes. 1,333 files passed, 177 failed, and 3 files contained no tests.
+
+Some old failures were left as they are for a later release: 91 files with outdated test expectations and 14 files related to existing defects, including existing page and report errors. Of those 14 files, 3 concern the empty tables on the About page, which the last small fixes restored.
+
+Of the other failures, 39 files are due to the intended HR privacy change: four HR checks were removed from the general posture report, and older tests still expect 1,700 checks. 19 files use incomplete test data that does not include the API client records needed for sign-in checks. Another 3 files had new failures corrected by the last small fixes, and one of those also had an older failure. One more file fails because a new change uses an ordinary word that an older test incorrectly flags. Test environment issues affected 10 files: 8 files needed an AWS simulator that was not installed at first and passed after it was installed; one needed a different test mode; and one used a temporary location whose name was too long, then passed with a shorter one.
+
+The small fixes after that full run restored the About page tables and corrected a few API, guide and FAQ checks. Targeted tests passed after those fixes. The full suite was not rerun after those fixes.
 
 ## [40.3.0-beta.1] - 2026-12-28
 

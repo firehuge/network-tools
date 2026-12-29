@@ -425,17 +425,22 @@ Read-only live lab verification of the Ed25519-Signed Landmark `38.5.0-beta.1` (
 
 ## 2026-12-29 40.4.0-beta.1
 
-The full private suite of 1,513 test files was run on the combined 40.4 build before the last small fixes (About page supported devices, a few API and guide checks, and FAQ lockout wording). Of those files, 1,333 passed, 177 failed, and 3 contained no tests. After installing the missing AWS simulator used by 54 files, those 54 files passed, which accounts for 8 of the recorded failures. The remaining failures are mostly older tests that expect earlier wording, counts, or fixtures; the intended HR privacy change, which removed four HR checks from the general posture report so later tests still expect 1,700 pillars; incomplete test databases that do not create the API client table, so a refusal is recorded as an error; and older defects left for 40.5. A later targeted run covered the small fixes. It did not rerun the full suite.
+The full suite of 1,513 test files was run on the combined 40.4 build before the last small fixes. 1,333 files passed, 177 failed, and 3 files contained no tests.
+
+Some old failures were left as they are for a later release: 91 files with outdated test expectations and 14 files related to existing defects, including existing page and report errors. Of those 14 files, 3 concern the empty tables on the About page, which the last small fixes restored.
+
+Of the other failures, 39 files are due to the intended HR privacy change: four HR checks were removed from the general posture report, and older tests still expect 1,700 checks. 19 files use incomplete test data that does not include the API client records needed for sign-in checks. Another 3 files had new failures corrected by the last small fixes, and one of those also had an older failure. One more file fails because a new change uses an ordinary word that an older test incorrectly flags. Test environment issues affected 10 files: 8 files needed an AWS simulator that was not installed at first and passed after it was installed; one needed a different test mode; and one used a temporary location whose name was too long, then passed with a shorter one.
+
+Targeted tests passed after the last small fixes, except for previously identified older failures. The full suite was not rerun after those fixes.
 
 | Area | Verification status | Notes |
 |---|---|---|
-| Client certificate sign-in proxy key | Simulated / automated tests | Certificate sign-in and proxy CSRF tests passed after the small fixes. |
-| Container forwarded addresses and SELinux mounts | Live-tested (real device / lab) | Lab - Server tested Podman on Fedora with SELinux enforcing. Docker itself was not tested. |
+| Client certificate sign-in proxy key | Simulated / automated tests | Certificate sign-in and tests for protection against forged requests through the web server passed after the small fixes. |
+| Container forwarded addresses and SELinux mounts | Live-tested (real device / lab) | Tested on real systems: Podman on Fedora with SELinux enforcing. Docker itself was not tested. |
 | Upload limits | Simulated / automated tests | Container proxy upload limit tests passed. Replacing the web server config on a regular Linux install was not tested. |
-| Windows upgrade | Live-tested (real device / lab) | Lab - Server tested Windows Server 2025, 40.3 to 40.4 upgrade, password sign-in, and admin reset. |
+| Windows upgrade | Live-tested (real device / lab) | Tested on real systems: Windows Server 2025, 40.3 to 40.4 upgrade, password sign-in, and admin reset. |
 | HR privacy | Simulated / automated tests | HR privacy tests passed after the small fixes. |
 | About page supported devices | Simulated / automated tests | About, NetBox and Meraki checks passed after the supported-devices fix. |
-| Private load balancer samples | Simulated / automated tests | The private HAProxy checks passed when run with a short temporary path. They are not part of the public tree. |
 | SAML sign-in | Inferred / not live-tested | Untested with a real identity provider and may still fail. |
 | Live cloud accounts | Not tested | Live AWS, Azure and GCP account tests were not run. |
 | Scorecard duplicate functions | Simulated / automated tests | Duplicate-function tests passed after the scorecard fix. |
