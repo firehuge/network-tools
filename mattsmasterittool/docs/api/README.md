@@ -253,7 +253,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/hardening-profile-drift-audit` | `compliance:read` | Server hardening profile drift & deviation governance auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/host-firewall-governance-audit` | `compliance:read` | Host-based firewall sync & rule governance hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/host-port-exposure-audit` | `compliance:read` | Audit CIS Control 4 / NIST CM-7 Host Listening Ports for Cleartext Legacy Protocols & Wildcard-Exposed Databases/Admin Daemons |
-| `GET /api/v1/compliance/hr-case-sla-hygiene-audit` | `compliance:read` | HR case SLA & joiner/mover/leaver IT-ticket linkage auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/hr-case-sla-hygiene-audit` | signed-in HR session only | HR case SLA & joiner/mover/leaver IT-ticket linkage auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/identity-zero-trust-audit` | `compliance:read` | Audit Identity, MFA enforcement, privileged sprawl, and API token TTLs (NIST SP 800-53 AC-2/AC-6/IA-2(1), CISA ZTMM) |
 | `GET /api/v1/compliance/inbound-webhook-security-audit` | `compliance:read` | Audit Inbound HMAC-SHA256 Webhook Secret Rotation, Dormancy, Source Attribution & Replay-Cache Health (NIST IA-3/SC-8/SI-10, OWASP API2) |
 | `GET /api/v1/compliance/incident-sla-audit` | `compliance:read` | Audit Incident Response SLAs, DFARS 7012 / CISA CIRCIA 72-hour reporting compliance, and FedRAMP vulnerability remediation windows |
@@ -610,9 +610,9 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-host-fw-sync-drift-and-hash-mismatch-audit` | `compliance:read` | Audit host firewall sync drift, ruleset hash mismatch, and backend failures |
 | `GET /api/v1/compliance/server-host-listening-ports-wildcard-exposure-audit` | `compliance:read` | Audit host listening ports for wildcard admin/DB binds and missing process attribution |
 | `GET /api/v1/compliance/server-host-security-patch-backlog-and-reboot-audit` | `compliance:read` | Host OS security patch backlog, pending reboot & inventory check error audit (JSON or Markdown) |
-| `GET /api/v1/compliance/server-hr-activity-audit` | `compliance:read` | Audit HR case activity trails for orphan cases, missing actors, and empty encrypted payloads. |
-| `GET /api/v1/compliance/server-hr-case-open-it-ticket-linkage-audit` | `compliance:read` | Audit open HR onboarding/offboarding cases for IT ticket linkage and HR owners |
-| `GET /api/v1/compliance/server-hr-notes-audit` | `compliance:read` | Audit HR case notes for orphan cases, non-restricted visibility, and missing custody metadata. |
+| `GET /api/v1/compliance/server-hr-activity-audit` | signed-in HR session only | Audit HR case activity trails for orphan cases, missing actors, and empty encrypted payloads. |
+| `GET /api/v1/compliance/server-hr-case-open-it-ticket-linkage-audit` | signed-in HR session only | Audit open HR onboarding/offboarding cases for IT ticket linkage and HR owners |
+| `GET /api/v1/compliance/server-hr-notes-audit` | signed-in HR session only | Audit HR case notes for orphan cases, non-restricted visibility, and missing custody metadata. |
 | `GET /api/v1/compliance/server-http-security-headers-owasp-baseline-audit` | `compliance:read` | Audit web endpoint HSTS, CSP, and OWASP Secure Headers baseline compliance |
 | `GET /api/v1/compliance/server-identity-rbac-session-audit` | `compliance:read` | Server privileged audit-trail attribution & overdue access-control ticket SLA audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-iface-stats-audit` | `compliance:read` | Audit interface telemetry for admin-up/oper-down states, invalid utilization, and negative counters. |
@@ -2254,6 +2254,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/kcontracts/iso29151-pii-controls-audits` | `compliance:read` | ISO/IEC 29151 PII Protection Controls & Data-Processor Safeguards Auditor |
 | `GET /api/v1/kcontracts/nist800100-iso27004-sec-metrics-audits` | `compliance:read` | NIST SP 800-100 & ISO/IEC 27004 Information Security Governance, Metrics & Measurement Program Auditor |
 | `GET /api/v1/kcontracts/nist800101-mobile-forensics-extraction-audits` | `compliance:read` | NIST SP 800-101 Rev 1 & SWGDE Mobile Device Forensics & Extraction Evidence Assurance Auditor |
+| `GET /api/v1/kcontracts/nist800107-hash-applications-audits` | `compliance:read` | NIST SP 800-107 Applications Using Approved Hash Algorithms Auditor |
 | `GET /api/v1/kcontracts/nist800116-piv-pacs-badge-audits` | `compliance:read` | NIST SP 800-116 & FIPS 201-3 PIV Physical Access Control Systems (PACS) & FICAM Badge Assurance Auditor |
 | `GET /api/v1/kcontracts/nist800119-rfc9099-ipv6-sec-audits` | `compliance:read` | NIST SP 800-119 & RFC 9099 Enterprise IPv6 Dual-Stack & Neighbor Security Auditor |
 | `GET /api/v1/kcontracts/nist800132-pbkdf-key-stretch-audits` | `compliance:read` | NIST SP 800-132 Password-Based Key Derivation (PBKDF2 / Argon2id) & Key-Stretching Governance Auditor |
@@ -2282,6 +2283,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/kcontracts/nist800223-hpc-enclave-sec-audits` | `compliance:read` | NIST SP 800-223 High-Performance Computing (HPC) Security & Research Enclave Auditor |
 | `GET /api/v1/kcontracts/nist800226-diff-privacy-audits` | `compliance:read` | NIST SP 800-226 Guidelines for Evaluating Differential Privacy Guarantees Auditor |
 | `GET /api/v1/kcontracts/nist800228-cloud-api-prot-audits` | `compliance:read` | NIST SP 800-228 Cloud-Native API Protection & Mesh-Gateway Security Auditor |
+| `GET /api/v1/kcontracts/nist80038f-key-wrap-audits` | `compliance:read` | NIST SP 800-38F Block Cipher Modes of Operation: Methods for Key Wrapping Auditor |
 | `GET /api/v1/kcontracts/nist80056c-key-establishment-kdf-audits` | `compliance:read` | NIST SP 800-56C Key-Derivation Methods in Key-Establishment Schemes Auditor |
 | `GET /api/v1/kcontracts/nist80058-voip-sip-uc-audits` | `compliance:read` | NIST SP 800-58 & RFC 3261/3711 Enterprise VoIP, SIP Trunk & Unified Communications Security Auditor |
 | `GET /api/v1/kcontracts/nist80063a-iso29115-ial-proofing-audits` | `compliance:read` | NIST SP 800-63A & ISO/IEC 29115 Identity Proofing, Enrollment & IAL2/IAL3 Assurance Auditor |

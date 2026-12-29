@@ -17,6 +17,12 @@ from app.p4 import apispec as S, tenancy as ten
 def ok(m): print("PASS", m)
 
 ANY_TOKEN = {("GET", "/api/v1/openapi.json"), ("GET", "/api/v1/token")}   # the document (also a signed-in session) and the calling token: any valid token
+HR_SESSION_ROUTES = {
+    ("GET", "/api/v1/compliance/hr-case-sla-hygiene-audit"),
+    ("GET", "/api/v1/compliance/server-hr-activity-audit"),
+    ("GET", "/api/v1/compliance/server-hr-case-open-it-ticket-linkage-audit"),
+    ("GET", "/api/v1/compliance/server-hr-notes-audit"),
+}
 AUTH_FUNCS = {"authenticate", "api_auth"}
 
 def scope_calls(fn):
@@ -45,7 +51,13 @@ def problems(routes, public, internal, scopes, spec_doc, readme):
         sc = e.get("scope"); calls = scope_calls(fn)
         if (m, p) in ANY_TOKEN:
             if calls != ["<None>"]: bad.append(f"{m} {p}: expected one authenticate(request, None) call, found {calls}")
-        elif not sc: bad.append(f"{m} {p}: no scope declared")
+        elif not sc:
+            if not (e.get("hr_session") and (m, p) in HR_SESSION_ROUTES):
+                bad.append(f"{m} {p}: no scope declared")
+            else:
+                op_hr = (spec_doc.get("paths", {}).get(p) or {}).get(m.lower()) or {}
+                if op_hr.get("security") != [{"session": []}]:
+                    bad.append(f"{m} {p}: HR session route must use only the session security scheme")
         else:
             if sc not in scopes: bad.append(f"{m} {p}: scope {sc} is not an enforced scope (tenancy.SCOPES)")
             if not calls: bad.append(f"{m} {p}: the endpoint never calls authenticate/api_auth")
@@ -73,6 +85,9 @@ static = json.load(open(os.path.join(ROOT, "docs", "api", "openapi-v1.json")))
 readme = open(os.path.join(ROOT, "docs", "api", "README.md")).read()
 
 bad = problems(live, S.PUBLIC, S.INTERNAL, ten.SCOPES, static, readme)
+declared_hr = {(m, p) for (m, p), e in S.PUBLIC.items() if e.get("hr_session")}
+if declared_hr != HR_SESSION_ROUTES:
+    bad.append(f"HR session routes changed: {sorted(declared_hr ^ HR_SESSION_ROUTES)}")
 assert not bad, "API gate:\n  " + "\n  ".join(bad)
 n = sum(1 for (m, p) in live if p.startswith("/api/v1") and (m, p) in S.PUBLIC)
 ok(f"all {n} /api/v1 routes declare an enforced scope, call authenticate with it, and have an OpenAPI entry and a README row")
@@ -126,4 +141,50 @@ with TestClient(app) as api:
         assert r0.status_code == 200 and r0.headers.get("x-page-limit") == "100", (p, r0.status_code, r0.headers.get("x-page-limit"), r0.text[:200])
         assert r1.status_code == 200 and r1.headers.get("x-page-limit") == "1000", (p, r1.status_code, r1.headers.get("x-page-limit"), r1.text[:300])
     ok(f"all {len(paged)} paged GET routes answer 100 rows by default and at most 1000 at run time")
+
+# HR session routes: no token scope, and access is limited to a signed-in HR group member.
+import hashlib, re
+from fastapi.testclient import TestClient
+from app.main import app
+from app import db
+from app.p4 import apiq
+
+def _login(username, password):
+    c = TestClient(app, raise_server_exceptions=False)
+    page = c.get("/login").text
+    m = re.search(r'name="csrf_token" value="([^"]+)"', page)
+    c.post("/login", data={"username": username, "password": password, **({"csrf_token": m.group(1)} if m else {})})
+    return c
+
+PW = "Gate-Hr-Password-123!"
+with db.conn() as c:
+    oid = c.execute("SELECT id FROM orgs ORDER BY id LIMIT 1").fetchone()
+    oid = oid[0] if oid else c.execute("INSERT INTO orgs(name,parent_id,ts) VALUES('Gate HR', NULL, datetime('now'))").lastrowid
+    for un, groups in (("gate_hr", "HR"), ("gate_net", "Network"), ("gate_admin", "Admin")):
+        c.execute("INSERT INTO users(username,pw_hash,name,email,groups,platform_admin) VALUES(?,?,?,?,?,?)",
+                  (un, db.hashpw(PW), un, un + "@example.invalid", groups, 1 if un == "gate_admin" else 0))
+    c.execute("INSERT INTO api_clients(org_id,name,client_id,secret_hash,scopes,created_by) VALUES(?,?,?,?,?,?)",
+              (oid, "gate hr", "gate-hr-client", "unused", "compliance:read", "gate_hr"))
+    tokens = {}
+    for name, scopes in (("compliance", "compliance:read"), ("broad", "compliance:read pii:read reports:read audit:read")):
+        raw = "gate-hr-token-" + name
+        tokens[name] = {"Authorization": "Bearer " + raw}
+        c.execute("INSERT INTO api_tokens(token_hash,client_id,org_id,scopes,exp) VALUES(?,?,?,?,?)",
+                  (hashlib.sha256(raw.encode()).hexdigest(), "gate-hr-client", oid, scopes, time.time() + 3600))
+
+anon = TestClient(app, raise_server_exceptions=False)
+hr_client = _login("gate_hr", PW)
+net_client = _login("gate_net", PW)
+admin_client = _login("gate_admin", PW)
+for method, path in sorted(HR_SESSION_ROUTES):
+    assert method == "GET"
+    for label, headers in (("compliance:read", tokens["compliance"]), ("broad", tokens["broad"])):
+        r = anon.get(path, headers=headers)
+        assert r.status_code == 403, (path, label, r.status_code, r.text[:200])
+    for label, client in (("network", net_client), ("admin", admin_client)):
+        r = client.get(path)
+        assert r.status_code in (403, 404), (path, label, r.status_code, r.text[:200])
+    r = hr_client.get(path)
+    assert r.status_code == 200, (path, "hr", r.status_code, r.text[:300])
+ok("the four HR session routes refuse API tokens and signed-in non-HR users, and allow an HR group member")
 print("API GATE ALL OK")

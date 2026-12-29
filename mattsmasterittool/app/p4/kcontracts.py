@@ -845,6 +845,8 @@ def migrate():
         ensure_nist800135_protocol_kdf_audits_table()
         ensure_iso27010_interorg_sharing_audits_table()
         ensure_nist80056c_key_establishment_kdf_audits_table()
+        ensure_nist800107_hash_applications_audits_table()
+        ensure_nist80038f_key_wrap_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -51326,7 +51328,7 @@ def _cas_float(v, default: float = 0.0) -> float:
         return default
 
 
-def _cas_date(v):
+def _cas_strict_date(v):
     """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
     s = str(v or "").strip()
     if len(s) != 10 or s[4] != "-" or s[7] != "-":
@@ -51372,7 +51374,7 @@ def build_govcon_cas_far30_ds1_audit(org_id=None, tier: str = "", status: str = 
         submitted = _cas_flag(r.get("ds1_submitted"), 1)
         adequacy = str(r.get("ds1_adequacy_status") or "").strip().lower()
         rev_raw = str(r.get("ds1_last_revision_date") or "").strip()
-        rev_d = _cas_date(rev_raw)
+        rev_d = _cas_strict_date(rev_raw)
         rev_age = (today - rev_d).days if rev_d is not None else None
         unilateral = _cas_flag(r.get("unilateral_change_pending"), 0)
         gdm_ok = _cas_flag(r.get("gdm_submitted_within_60d"), 1)
@@ -135481,5 +135483,934 @@ def api_kcontracts_nist80056c_key_establishment_kdf_audits(request: Request):
             render_v5150_nist80056c_key_establishment_kdf_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist80056c-key-establishment-kdf-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v51.70 GovCon / Enterprise NIST SP 800-107 Applications Using Approved Hash Algorithms Auditor ----------------
+NIST800107_HASH_APPLICATIONS_TABLE = "k_govcon_nist800107_hash_applications_audits"
+
+
+NIST800107_HASH_APPLICATIONS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800107_hash_applications_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_ref TEXT,
+    program_name TEXT,
+    hash_application TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    approved_hash_algorithm_used INTEGER DEFAULT 1,
+    collision_strength_matched INTEGER DEFAULT 1,
+    hmac_approved_hash_used INTEGER DEFAULT 1,
+    truncated_digest_length_sufficient INTEGER DEFAULT 1,
+    hash_only_mode_approved INTEGER DEFAULT 1,
+    deprecated_hash_retired INTEGER DEFAULT 1,
+    open_findings INTEGER DEFAULT 0,
+    last_reviewed_at TEXT,
+    status TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800107_hash_applications_audits_org_key
+    ON k_govcon_nist800107_hash_applications_audits (org_id, audit_key);
+"""
+
+
+NIST800107_HASH_APPLICATIONS_FAMILIES = (
+    "digital_signature", "hmac_message_authentication", "key_derivation",
+    "random_number_generation", "truncated_message_digest", "legacy_sha1_application",
+)
+
+
+NIST800107_HASH_APPLICATIONS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800107_HASH_APPLICATIONS_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800107_HASH_APPLICATIONS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800107_HASH_APPLICATIONS_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800107_HASH_APPLICATIONS_CONTROLS = (
+    ("HAP-R01", "Approved Hash Algorithm (SHA-2 or SHA-3 Family) Used by the Hash Application",
+     "NIST-800-107-3"),
+    ("HAP-R02", "Collision Resistance Strength of the Hash Algorithm Matched to the Security Strength of the Application",
+     "NIST-800-107-4"),
+    ("HAP-R03", "HMAC and Keyed-Hash Message Authentication Codes Built on an Approved Hash Algorithm",
+     "NIST-800-107-5.3"),
+    ("HAP-R04", "Truncated Message Digest Length Sufficient for the Required Security Strength",
+     "NIST-800-107-5"),
+    ("HAP-R05", "Hash-Only Modes (Randomized Hashing, Hash-Based Key Derivation and Random Bit Generation) Restricted to Approved Hash Algorithms",
+     "NIST-800-107-5.1"),
+    ("HAP-R06", "Deprecated SHA-1 or Weaker Hash Applications Retired",
+     "NIST-800-131A"),
+    ("HAP-R07", "No Open Hash-Application Findings Remain Unresolved",
+     "NIST-800-53-SC-13"),
+    ("HAP-R08", "Quarterly NIST SP 800-107 Hash-Application Review Completed Within 90 Days and Hash Application Family Checks",
+     "NIST-800-107-3"),
+)
+
+
+NIST800107_HASH_APPLICATIONS_CLAUSE_REFS = [
+    "NIST-800-107-3",
+    "NIST-800-107-4",
+    "NIST-800-107-5",
+    "NIST-800-107-5.1",
+    "NIST-800-107-5.3",
+    "NIST-800-131A",
+    "NIST-800-53-SC-13",
+]
+
+
+def ensure_nist800107_hash_applications_audits_table() -> None:
+    """Create k_govcon_nist800107_hash_applications_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800107_HASH_APPLICATIONS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _hap5170_norm(v) -> str:
+    """Normalize spellings (Digital-Signature, At Risk, HMAC Message Authentication) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _hap5170_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _hap5170_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_ref, program_name, hash_application, "
+        "contract_value_usd, approved_hash_algorithm_used, collision_strength_matched, hmac_approved_hash_used, "
+        "truncated_digest_length_sufficient, hash_only_mode_approved, deprecated_hash_retired, open_findings, "
+        "last_reviewed_at, status, notes, updated_at "
+        "FROM k_govcon_nist800107_hash_applications_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _hap5170_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5170_nist800107_hash_applications_audits(s, org_id, *, status=None, severity=None, contract_ref=None,
+                                                   hash_application=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-107 Rev. 1 applications using approved hash algorithms posture
+    across Digital-Signature, HMAC-Message-Authentication, Key-Derivation, Random-Number-Generation,
+    Truncated-Message-Digest and Legacy-SHA1-Application hash application families (public framework IDs and clause references only):
+    HAP-R01 approved hash algorithm (SHA-2 or SHA-3 family) used by the hash application (NIST-800-107-3);
+    HAP-R02 collision resistance strength of the hash algorithm matched to the security strength of the application (NIST-800-107-4);
+    HAP-R03 HMAC and keyed-hash message authentication codes built on an approved hash algorithm (NIST-800-107-5.3);
+    HAP-R04 truncated message digest length sufficient for the required security strength (NIST-800-107-5);
+    HAP-R05 hash-only modes (randomized hashing, hash-based key derivation and random bit generation) restricted to approved hash algorithms (NIST-800-107-5.1);
+    HAP-R06 deprecated SHA-1 or weaker hash applications retired (NIST-800-131A);
+    HAP-R07 no open hash-application findings remain unresolved (NIST-800-53-SC-13);
+    HAP-R08 quarterly NIST SP 800-107 hash-application review completed within 90 days
+    and hash application family checks.
+
+    Non-compliant: any of HAP-R01 through HAP-R07 fails.
+    At risk: last quarterly NIST SP 800-107 hash-application review missing or more than
+    90 days old (review_age_days > 90), or a hash application outside
+    digital_signature/hmac_message_authentication/key_derivation/random_number_generation/truncated_message_digest/legacy_sha1_application.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    The stored status column is reported as recorded_status; the scored status is computed from the controls.
+    contract_ref links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_ref, hash_application and free-text search over audit key, contract ref,
+    program name, hash application and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    family_filter = _hap5170_norm(hash_application)
+    if family_filter not in NIST800107_HASH_APPLICATIONS_FAMILIES:
+        family_filter = ""
+    status_filter = _hap5170_norm(status)
+    if status_filter not in NIST800107_HASH_APPLICATIONS_STATUSES:
+        status_filter = ""
+    severity_filter = _hap5170_norm(severity)
+    if severity_filter not in NIST800107_HASH_APPLICATIONS_SEVERITIES:
+        severity_filter = ""
+    ref_filter = str(contract_ref or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _hap5170_rows(s, org_filter)
+        if rows:
+            links = _hap5170_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        cref = str(r.get("contract_ref") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        family = _hap5170_norm(r.get("hash_application"))
+        approved = _hap5170_flag(r.get("approved_hash_algorithm_used"), 1)
+        collision = _hap5170_flag(r.get("collision_strength_matched"), 1)
+        hmac_ok = _hap5170_flag(r.get("hmac_approved_hash_used"), 1)
+        trunc_ok = _hap5170_flag(r.get("truncated_digest_length_sufficient"), 1)
+        hash_only = _hap5170_flag(r.get("hash_only_mode_approved"), 1)
+        retired = _hap5170_flag(r.get("deprecated_hash_retired"), 1)
+        open_n = max(0, _ci_int(r.get("open_findings"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+        recorded = _hap5170_norm(r.get("status"))
+
+        review_date = _lof_date(r.get("last_reviewed_at"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800107_HASH_APPLICATIONS_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "approved_hash_algorithm_not_used": bool(approved == 0),
+            "collision_strength_not_matched": bool(collision == 0),
+            "hmac_approved_hash_not_used": bool(hmac_ok == 0),
+            "truncated_digest_length_not_sufficient": bool(trunc_ok == 0),
+            "hash_only_mode_not_approved": bool(hash_only == 0),
+            "deprecated_hash_not_retired": bool(retired == 0),
+            "open_findings_present": bool(open_n > 0),
+            "stale_hash_review": review_stale,
+            "invalid_hash_application": bool(family not in NIST800107_HASH_APPLICATIONS_FAMILIES),
+        }
+        nc_keys = ("approved_hash_algorithm_not_used", "collision_strength_not_matched", "hmac_approved_hash_not_used",
+                   "truncated_digest_length_not_sufficient", "hash_only_mode_not_approved", "deprecated_hash_not_retired",
+                   "open_findings_present")
+        ar_keys = ("stale_hash_review", "invalid_hash_application")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "HAP-R01": "fail" if flags["approved_hash_algorithm_not_used"] else "pass",
+            "HAP-R02": "fail" if flags["collision_strength_not_matched"] else "pass",
+            "HAP-R03": "fail" if flags["hmac_approved_hash_not_used"] else "pass",
+            "HAP-R04": "fail" if flags["truncated_digest_length_not_sufficient"] else "pass",
+            "HAP-R05": "fail" if flags["hash_only_mode_not_approved"] else "pass",
+            "HAP-R06": "fail" if flags["deprecated_hash_not_retired"] else "pass",
+            "HAP-R07": "fail" if flags["open_findings_present"] else "pass",
+            "HAP-R08": ("at_risk" if (flags["stale_hash_review"] or flags["invalid_hash_application"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_ref": cref, "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["approved_hash_algorithm_not_used"]:
+            add_finding("HAP-R01", "critical", "HAP-R01",
+                        f"{label}: approved hash algorithm (SHA-2 or SHA-3 family) is not "
+                        f"used by the hash application (open findings {open_n}) (NIST-800-107-3)",
+                        "NIST-800-107-3",
+                        "Use an approved hash algorithm (SHA-2 or SHA-3 family) in every hash application")
+        if flags["collision_strength_not_matched"]:
+            add_finding("HAP-R02", "high", "HAP-R02",
+                        f"{label}: collision resistance strength of the hash algorithm is not matched to the "
+                        f"security strength of the application (NIST-800-107-4)",
+                        "NIST-800-107-4",
+                        "Match the collision resistance strength of the hash algorithm to the security strength of the application")
+        if flags["hmac_approved_hash_not_used"]:
+            add_finding("HAP-R03", "critical", "HAP-R03",
+                        f"{label}: HMAC or keyed-hash message authentication code is not built on an approved hash algorithm "
+                        f"(NIST-800-107-5.3)",
+                        "NIST-800-107-5.3",
+                        "Build every HMAC and keyed-hash message authentication code on an approved hash algorithm")
+        if flags["truncated_digest_length_not_sufficient"]:
+            add_finding("HAP-R04", "high", "HAP-R04",
+                        f"{label}: truncated message digest length is not sufficient for the required security strength "
+                        f"(NIST-800-107-5)",
+                        "NIST-800-107-5",
+                        "Keep every truncated message digest at a length sufficient for the required security strength")
+        if flags["hash_only_mode_not_approved"]:
+            add_finding("HAP-R05", "high", "HAP-R05",
+                        f"{label}: hash-only modes (randomized hashing, hash-based key derivation or random bit generation) are not restricted to approved hash algorithms "
+                        f"(NIST-800-107-5.1)",
+                        "NIST-800-107-5.1",
+                        "Restrict hash-only modes to approved hash algorithms")
+        if flags["deprecated_hash_not_retired"]:
+            add_finding("HAP-R06", "high", "HAP-R06",
+                        f"{label}: deprecated SHA-1 or weaker hash applications are not retired "
+                        f"(NIST-800-131A)",
+                        "NIST-800-131A",
+                        "Retire every deprecated SHA-1 or weaker hash application")
+        if flags["open_findings_present"]:
+            add_finding("HAP-R07", "high", "HAP-R07",
+                        f"{label}: {open_n} open hash-application findings remain unresolved "
+                        f"(NIST-800-53-SC-13)",
+                        "NIST-800-53-SC-13",
+                        "Close every open hash-application finding")
+        if flags["stale_hash_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("HAP-R08", "medium", "HAP-R08",
+                        f"{label}: last quarterly NIST SP 800-107 hash-application review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-107-3",
+                        "Complete the quarterly NIST SP 800-107 hash-application review at least every 90 days")
+        if flags["invalid_hash_application"]:
+            add_finding("HAP-R08", "medium", "HAP-R08",
+                        f"{label}: hash application is missing or not a recognized NIST SP 800-107 hash application family",
+                        "NIST-800-107-3",
+                        "Set the hash application to digital_signature, hmac_message_authentication, key_derivation, "
+                        "random_number_generation, truncated_message_digest or legacy_sha1_application")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and cref:
+            linked_id = links.get(cref.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_ref": cref,
+            "program_name": name,
+            "hash_application": family,
+            "contract_value_usd": value,
+            "approved_hash_algorithm_used": approved,
+            "collision_strength_matched": collision,
+            "hmac_approved_hash_used": hmac_ok,
+            "truncated_digest_length_sufficient": trunc_ok,
+            "hash_only_mode_approved": hash_only,
+            "deprecated_hash_retired": retired,
+            "open_findings": open_n,
+            "last_reviewed_at": r.get("last_reviewed_at"),
+            "review_age_days": review_age,
+            "recorded_status": recorded,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if family_filter:
+        items = [x for x in items if x["hash_application"] == family_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if ref_filter:
+        items = [x for x in items if x["contract_ref"].upper() == ref_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_ref"], x["program_name"], x["hash_application"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800107_HASH_APPLICATIONS_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800107_HASH_APPLICATIONS_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_ref": ref_filter or None, "hash_application": family_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800107_HASH_APPLICATIONS_CLAUSE_REFS),
+    }
+
+
+def render_v5170_nist800107_hash_applications_markdown(report: dict) -> str:
+    """Render the NIST SP 800-107 applications using approved hash algorithms audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-107 Applications Using Approved Hash Algorithms Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | Program | Hash application | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_ref')} | {x.get('program_name')} | {x.get('hash_application')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800107-hash-applications-audits")
+def api_kcontracts_nist800107_hash_applications_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5170_nist800107_hash_applications_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_ref=p.get("contract_ref") or None, hash_application=p.get("hash_application") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5170_nist800107_hash_applications_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800107-hash-applications-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v51.80 GovCon / Enterprise NIST SP 800-38F Block Cipher Modes of Operation: Methods for Key Wrapping Auditor ----------------
+NIST80038F_KEY_WRAP_TABLE = "k_govcon_nist80038f_key_wrap_audits"
+
+
+NIST80038F_KEY_WRAP_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80038f_key_wrap_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_ref TEXT,
+    program_name TEXT,
+    key_wrap_method TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    approved_key_wrap_method_used INTEGER DEFAULT 1,
+    kek_strength_matched INTEGER DEFAULT 1,
+    unwrap_integrity_verified INTEGER DEFAULT 1,
+    padding_length_rules_followed INTEGER DEFAULT 1,
+    kek_separation_enforced INTEGER DEFAULT 1,
+    deprecated_key_wrap_retired INTEGER DEFAULT 1,
+    open_findings INTEGER DEFAULT 0,
+    last_reviewed_at TEXT,
+    status TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist80038f_key_wrap_audits_org_key
+    ON k_govcon_nist80038f_key_wrap_audits (org_id, audit_key);
+"""
+
+
+NIST80038F_KEY_WRAP_METHODS = (
+    "aes_kw", "aes_kwp", "hsm_key_export",
+    "kmip_key_transport", "backup_key_archive", "legacy_tdea_key_wrap",
+)
+
+
+NIST80038F_KEY_WRAP_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST80038F_KEY_WRAP_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST80038F_KEY_WRAP_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST80038F_KEY_WRAP_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST80038F_KEY_WRAP_CONTROLS = (
+    ("KWP-R01", "Approved AES Key-Wrap (KW) or Key-Wrap-with-Padding (KWP) Method Used to Protect Keys",
+     "NIST-800-38F-5"),
+    ("KWP-R02", "Key-Encryption Key Strength Matched to the Security Strength of the Wrapped Key",
+     "NIST-800-38F-5.1"),
+    ("KWP-R03", "Integrity Check of the Unwrapped Key Verified Before the Key Is Released",
+     "NIST-800-38F-6"),
+    ("KWP-R04", "Key-Wrap Padding and Semiblock Length Rules Followed for the Selected Method",
+     "NIST-800-38F-5"),
+    ("KWP-R05", "Key-Encryption Keys Separated from Data-Encryption Keys and Not Reused for Other Purposes",
+     "NIST-800-38F-1"),
+    ("KWP-R06", "Deprecated TDEA or Unapproved Key-Wrap Methods Retired",
+     "NIST-800-131A"),
+    ("KWP-R07", "No Open Key-Wrap Findings Remain Unresolved",
+     "NIST-800-57-5"),
+    ("KWP-R08", "Quarterly NIST SP 800-38F Key-Wrap Review Completed Within 90 Days and Key Wrap Method Checks",
+     "NIST-800-38F-5"),
+)
+
+
+NIST80038F_KEY_WRAP_CLAUSE_REFS = [
+    "NIST-800-131A",
+    "NIST-800-38F-1",
+    "NIST-800-38F-5",
+    "NIST-800-38F-5.1",
+    "NIST-800-38F-6",
+    "NIST-800-57-5",
+]
+
+
+def ensure_nist80038f_key_wrap_audits_table() -> None:
+    """Create k_govcon_nist80038f_key_wrap_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST80038F_KEY_WRAP_SCHEMA)
+    except Exception:
+        pass
+
+
+def _kwp5180_norm(v) -> str:
+    """Normalize spellings (AES-KW, At Risk, HSM Key Export) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _kwp5180_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _kwp5180_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_ref, program_name, key_wrap_method, "
+        "contract_value_usd, approved_key_wrap_method_used, kek_strength_matched, unwrap_integrity_verified, "
+        "padding_length_rules_followed, kek_separation_enforced, deprecated_key_wrap_retired, open_findings, "
+        "last_reviewed_at, status, notes, updated_at "
+        "FROM k_govcon_nist80038f_key_wrap_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _kwp5180_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5180_nist80038f_key_wrap_audits(s, org_id, *, status=None, severity=None, contract_ref=None,
+                                                   key_wrap_method=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-38F methods for key wrapping posture
+    across AES-KW, AES-KWP, HSM-Key-Export,
+    KMIP-Key-Transport, Backup-Key-Archive and Legacy-TDEA-Key-Wrap key wrap methods (public framework IDs and clause references only):
+    KWP-R01 approved AES key-wrap (KW) or key-wrap-with-padding (KWP) method used to protect keys (NIST-800-38F-5);
+    KWP-R02 key-encryption key strength matched to the security strength of the wrapped key (NIST-800-38F-5.1);
+    KWP-R03 integrity check of the unwrapped key verified before the key is released (NIST-800-38F-6);
+    KWP-R04 key-wrap padding and semiblock length rules followed for the selected method (NIST-800-38F-5);
+    KWP-R05 key-encryption keys separated from data-encryption keys and not reused for other purposes (NIST-800-38F-1);
+    KWP-R06 deprecated TDEA or unapproved key-wrap methods retired (NIST-800-131A);
+    KWP-R07 no open key-wrap findings remain unresolved (NIST-800-57-5);
+    KWP-R08 quarterly NIST SP 800-38F key-wrap review completed within 90 days
+    and key wrap method checks.
+
+    Non-compliant: any of KWP-R01 through KWP-R07 fails.
+    At risk: last quarterly NIST SP 800-38F key-wrap review missing or more than
+    90 days old (review_age_days > 90), or a key wrap method outside
+    aes_kw/aes_kwp/hsm_key_export/kmip_key_transport/backup_key_archive/legacy_tdea_key_wrap.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    The stored status column is reported as recorded_status; the scored status is computed from the controls.
+    contract_ref links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_ref, key_wrap_method and free-text search over audit key, contract ref,
+    program name, key wrap method and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    family_filter = _kwp5180_norm(key_wrap_method)
+    if family_filter not in NIST80038F_KEY_WRAP_METHODS:
+        family_filter = ""
+    status_filter = _kwp5180_norm(status)
+    if status_filter not in NIST80038F_KEY_WRAP_STATUSES:
+        status_filter = ""
+    severity_filter = _kwp5180_norm(severity)
+    if severity_filter not in NIST80038F_KEY_WRAP_SEVERITIES:
+        severity_filter = ""
+    ref_filter = str(contract_ref or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _kwp5180_rows(s, org_filter)
+        if rows:
+            links = _kwp5180_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        cref = str(r.get("contract_ref") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        family = _kwp5180_norm(r.get("key_wrap_method"))
+        approved = _kwp5180_flag(r.get("approved_key_wrap_method_used"), 1)
+        collision = _kwp5180_flag(r.get("kek_strength_matched"), 1)
+        hmac_ok = _kwp5180_flag(r.get("unwrap_integrity_verified"), 1)
+        trunc_ok = _kwp5180_flag(r.get("padding_length_rules_followed"), 1)
+        hash_only = _kwp5180_flag(r.get("kek_separation_enforced"), 1)
+        retired = _kwp5180_flag(r.get("deprecated_key_wrap_retired"), 1)
+        open_n = max(0, _ci_int(r.get("open_findings"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+        recorded = _kwp5180_norm(r.get("status"))
+
+        review_date = _lof_date(r.get("last_reviewed_at"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST80038F_KEY_WRAP_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "approved_key_wrap_method_not_used": bool(approved == 0),
+            "kek_strength_not_matched": bool(collision == 0),
+            "unwrap_integrity_not_verified": bool(hmac_ok == 0),
+            "padding_length_rules_not_followed": bool(trunc_ok == 0),
+            "kek_separation_not_enforced": bool(hash_only == 0),
+            "deprecated_key_wrap_not_retired": bool(retired == 0),
+            "open_findings_present": bool(open_n > 0),
+            "stale_key_wrap_review": review_stale,
+            "invalid_key_wrap_method": bool(family not in NIST80038F_KEY_WRAP_METHODS),
+        }
+        nc_keys = ("approved_key_wrap_method_not_used", "kek_strength_not_matched", "unwrap_integrity_not_verified",
+                   "padding_length_rules_not_followed", "kek_separation_not_enforced", "deprecated_key_wrap_not_retired",
+                   "open_findings_present")
+        ar_keys = ("stale_key_wrap_review", "invalid_key_wrap_method")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "KWP-R01": "fail" if flags["approved_key_wrap_method_not_used"] else "pass",
+            "KWP-R02": "fail" if flags["kek_strength_not_matched"] else "pass",
+            "KWP-R03": "fail" if flags["unwrap_integrity_not_verified"] else "pass",
+            "KWP-R04": "fail" if flags["padding_length_rules_not_followed"] else "pass",
+            "KWP-R05": "fail" if flags["kek_separation_not_enforced"] else "pass",
+            "KWP-R06": "fail" if flags["deprecated_key_wrap_not_retired"] else "pass",
+            "KWP-R07": "fail" if flags["open_findings_present"] else "pass",
+            "KWP-R08": ("at_risk" if (flags["stale_key_wrap_review"] or flags["invalid_key_wrap_method"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_ref": cref, "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["approved_key_wrap_method_not_used"]:
+            add_finding("KWP-R01", "critical", "KWP-R01",
+                        f"{label}: approved AES key-wrap (KW) or key-wrap-with-padding (KWP) method is not "
+                        f"used to protect keys (open findings {open_n}) (NIST-800-38F-5)",
+                        "NIST-800-38F-5",
+                        "Use an approved AES key-wrap (KW) or key-wrap-with-padding (KWP) method to protect every wrapped key")
+        if flags["kek_strength_not_matched"]:
+            add_finding("KWP-R02", "high", "KWP-R02",
+                        f"{label}: key-encryption key strength is not matched to the "
+                        f"security strength of the wrapped key (NIST-800-38F-5.1)",
+                        "NIST-800-38F-5.1",
+                        "Match the key-encryption key strength to the security strength of the wrapped key")
+        if flags["unwrap_integrity_not_verified"]:
+            add_finding("KWP-R03", "critical", "KWP-R03",
+                        f"{label}: integrity check of the unwrapped key is not verified before the key is released "
+                        f"(NIST-800-38F-6)",
+                        "NIST-800-38F-6",
+                        "Verify the integrity check of every unwrapped key before the key is released")
+        if flags["padding_length_rules_not_followed"]:
+            add_finding("KWP-R04", "high", "KWP-R04",
+                        f"{label}: key-wrap padding and semiblock length rules are not followed for the selected method "
+                        f"(NIST-800-38F-5)",
+                        "NIST-800-38F-5",
+                        "Follow the key-wrap padding and semiblock length rules for the selected method")
+        if flags["kek_separation_not_enforced"]:
+            add_finding("KWP-R05", "high", "KWP-R05",
+                        f"{label}: key-encryption keys are not separated from data-encryption keys or are reused for other purposes "
+                        f"(NIST-800-38F-1)",
+                        "NIST-800-38F-1",
+                        "Separate key-encryption keys from data-encryption keys and stop reusing them for other purposes")
+        if flags["deprecated_key_wrap_not_retired"]:
+            add_finding("KWP-R06", "high", "KWP-R06",
+                        f"{label}: deprecated TDEA or unapproved key-wrap methods are not retired "
+                        f"(NIST-800-131A)",
+                        "NIST-800-131A",
+                        "Retire every deprecated TDEA or unapproved key-wrap method")
+        if flags["open_findings_present"]:
+            add_finding("KWP-R07", "high", "KWP-R07",
+                        f"{label}: {open_n} open key-wrap findings remain unresolved "
+                        f"(NIST-800-57-5)",
+                        "NIST-800-57-5",
+                        "Close every open key-wrap finding")
+        if flags["stale_key_wrap_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("KWP-R08", "medium", "KWP-R08",
+                        f"{label}: last quarterly NIST SP 800-38F key-wrap review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-38F-5",
+                        "Complete the quarterly NIST SP 800-38F key-wrap review at least every 90 days")
+        if flags["invalid_key_wrap_method"]:
+            add_finding("KWP-R08", "medium", "KWP-R08",
+                        f"{label}: key wrap method is missing or not a recognized NIST SP 800-38F key wrap method",
+                        "NIST-800-38F-5",
+                        "Set the key wrap method to aes_kw, aes_kwp, hsm_key_export, "
+                        "kmip_key_transport, backup_key_archive or legacy_tdea_key_wrap")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and cref:
+            linked_id = links.get(cref.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_ref": cref,
+            "program_name": name,
+            "key_wrap_method": family,
+            "contract_value_usd": value,
+            "approved_key_wrap_method_used": approved,
+            "kek_strength_matched": collision,
+            "unwrap_integrity_verified": hmac_ok,
+            "padding_length_rules_followed": trunc_ok,
+            "kek_separation_enforced": hash_only,
+            "deprecated_key_wrap_retired": retired,
+            "open_findings": open_n,
+            "last_reviewed_at": r.get("last_reviewed_at"),
+            "review_age_days": review_age,
+            "recorded_status": recorded,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if family_filter:
+        items = [x for x in items if x["key_wrap_method"] == family_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if ref_filter:
+        items = [x for x in items if x["contract_ref"].upper() == ref_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_ref"], x["program_name"], x["key_wrap_method"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST80038F_KEY_WRAP_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST80038F_KEY_WRAP_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_ref": ref_filter or None, "key_wrap_method": family_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST80038F_KEY_WRAP_CLAUSE_REFS),
+    }
+
+
+def render_v5180_nist80038f_key_wrap_markdown(report: dict) -> str:
+    """Render the NIST SP 800-38F methods for key wrapping audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-38F Methods for Key Wrapping Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | Program | Key wrap method | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_ref')} | {x.get('program_name')} | {x.get('key_wrap_method')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist80038f-key-wrap-audits")
+def api_kcontracts_nist80038f_key_wrap_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5180_nist80038f_key_wrap_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_ref=p.get("contract_ref") or None, key_wrap_method=p.get("key_wrap_method") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5180_nist80038f_key_wrap_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist80038f-key-wrap-audits.md"'},
         )
     return JSONResponse(report)

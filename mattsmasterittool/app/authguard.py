@@ -448,8 +448,21 @@ def revoke_user_sessions(uid: int) -> None:
         c.execute("INSERT OR REPLACE INTO session_floor(uid, not_before) VALUES(?,?)", (uid, time.time()))
 
 def mfa_pending_ok(session) -> bool:
+    """A pending second-factor step ends after its time limit, or when the user's sessions were revoked after it started."""
     t = session.get("mfa_ts")
-    return bool(session.get("mfa_uid")) and (t is None or time.time() - float(t) <= MFA_PENDING_SECS)
+    uid = session.get("mfa_uid")
+    if not (bool(uid) and (t is None or time.time() - float(t) <= MFA_PENDING_SECS)):
+        return False
+    started = t if t is not None else session.get(LOGIN_TS_KEY)
+    try:
+        with conn() as c:
+            fl = c.execute("SELECT not_before FROM session_floor WHERE uid=?", (uid,)).fetchone()
+    except Exception:
+        log.exception("pending MFA revocation lookup failed")
+        return False
+    if fl and (started is None or float(started) < float(fl[0])):
+        return False
+    return True
 
 # ------------------------------------------------------------------ API docs exposure
 def docs_allowed(session) -> bool:

@@ -10,6 +10,62 @@ Upgrade a server from a verified release. Verify the download first; see *Signed
 4. Plan a short maintenance window. The server upgrade stops the MMIT service briefly.
 5. If you run a warm standby, upgrade the standby first, or both servers together.
 
+## Security fix for client certificate sign-in
+
+This release fixes a security problem in client certificate sign-in at `/auth/mtls/login` that could let someone sign in as another user.
+Sites are affected if client certificate sign-in at `/auth/mtls/login` is turned on and `MMIT_TRUSTED_PROXY_CIDRS` is set,
+whichever of the previously shipped web server configurations they use.
+Those sites should **upgrade right away and replace their web server configuration**.
+Client certificate sign-in at `/auth/mtls/login` will stop working until the web server configuration is replaced.
+The separate CAC/PIV sign-in endpoint `/sso/cac` already required the proxy key and did not have this problem.
+
+**Before upgrading, confirm that an administrator can sign in with a password.**
+
+1. Sign in with an administrator password to confirm that password sign-in works.
+2. Upgrade MMIT and replace the active web server configuration with the matching file from this release:
+   `install/server/nginx-mmit.conf`, `install/server/nginx-mmit-hardened.conf.template`,
+   `install/container/nginx.conf.template`, `deploy/nginx/mmit-tls13.conf` or `deploy/caddy/Caddyfile`.
+   Reapply any site-specific settings.
+3. Set `MMIT_TRUSTED_PROXY_CIDRS` in the MMIT service environment to the address of the reverse proxy itself,
+   not the addresses of users. Use `127.0.0.1/32` for a proxy on the same host. In the bundled Compose setup,
+   use the nginx container's address with `/32`; read it with `docker compose exec nginx hostname -i` in
+   `install/container`. If you previously restricted certificate sign-in to user networks through this setting,
+   enforce that restriction in the web server or firewall instead.
+4. Make sure the proxy sends the existing key stored in MMIT's data directory as `cac_proxy_key`:
+   - The server installer creates `/etc/nginx/mmit-proxy-key.conf`. Keep this file and check that its value matches `cac_proxy_key`.
+   - The container nginx entrypoint creates this file automatically. Recreate both containers.
+   - For `deploy/nginx/mmit-tls13.conf`, create `/etc/nginx/mmit-proxy-key.conf`, readable only by root and the
+     nginx master process, containing `proxy_set_header X-MMIT-Proxy-Key "<key>";`, and enable the client CA settings.
+   - For Caddy, enable the commented `client_auth` settings with `verify_if_given` or `require_and_verify`,
+     and start Caddy with `MMIT_CADDY_CLIENT_CERT_AUTH=yes` and `MMIT_PROXY_KEY` set to the existing key.
+   - A custom proxy must send the key in `X-MMIT-Proxy-Key` and replace every incoming `X-SSL-Client-Verify`,
+     `X-SSL-Client-S-DN`, `X-SSL-Client-Cert` and `X-SSL-Client-SAN-UPN` header.
+5. Test and reload the web server (`nginx -t` and reload, or `caddy validate` and reload), restart MMIT,
+   and test certificate sign-in.
+
+The shipped web server configurations clear `X-SSL-Client-SAN-UPN` and send the verified certificate itself.
+MMIT reads the UPN from that certificate, so existing UPN mappings continue to work.
+
+This release also enforces CSRF checks on POST, PUT, PATCH and DELETE requests received through the web server.
+This applies to every installation, whether or not client certificate sign-in is turned on.
+Browser pages shipped with MMIT send the required token.
+
+Custom integrations that send state-changing requests through the web server without a credential of their own now receive
+**403 CSRF validation failed** unless they send a CSRF token. Use an API token in `Authorization: Bearer <token>` for machine
+integrations (create a personal access token on **API keys**). If a custom script must keep using a signed-in browser session,
+first send a GET request in that session, read the `csrf_token` cookie issued with it, and send that value in the
+`X-CSRF-Token` header on every state-changing request with the same session cookies. Form submissions can instead include the
+same value in a `csrf_token` form field. Sending `X-MMIT-Proxy-Key` does not replace the CSRF token.
+Bundled agents, the SAML response endpoint `/sso/saml/acs`, and existing integrations that send their own bearer token or
+webhook or agent credential to their dedicated endpoints need no change.
+
+## Updated web server upload limits
+
+To allow larger backups, content bundles, firmware and multiple attachments through an existing installation, replace the active web server configuration
+with the version from this release and reapply site-specific settings. Test and reload the web server.
+For the bundled Compose setup, use the new checkout, rebuild and recreate the containers. Other routes keep the previous limit.
+See *Upload limits* in `docs/security/DEPLOYMENT-SECURITY.md`.
+
 ## Upgrade with Check for updates
 
 1. Sign in as a platform admin.
@@ -51,6 +107,8 @@ The script:
 The script refuses to install an older version unless a root admin sets `MMIT_ALLOW_DOWNGRADE=yes` for a deliberate rollback.
 
 For a container install, run `sudo MMIT_ACCEPT_LICENSE=yes bash upgrade.sh` in `install/container`. It backs up the database, keeps the previous image, rebuilds, checks the login page, and rolls back if the check fails.
+
+The Compose container install now uses a fixed private network and trusts forwarded addresses only from its nginx container. `upgrade.sh` recreates an existing network automatically and keeps the data volumes. If you upgrade by hand, run `docker compose build mmit`, `docker compose down` (without `-v`), and `docker compose up -d` in `install/container`. See `install/container/README.md` if the subnet overlaps another network or your proxy runs in a separate container.
 
 ## Verify the upgrade
 

@@ -3,12 +3,25 @@ import pytest
 from app.p4.patching import (
     audit_aws_elasticache_cwlogs_flowlogs_posture,
     audit_openjdk_server_fleet_lifecycle,
-    fetch_adoptium_openjdk_releases,
+    fetch_adoptium_temurin_releases,
 )
 
 
-def test_live_adoptium_openjdk_releases():
-    res = fetch_adoptium_openjdk_releases()
+def test_live_adoptium_openjdk_releases(monkeypatch):
+    import httpx
+
+    def fake_get(url, **kwargs):
+        assert url == "https://api.adoptium.net/v3/info/available_releases"
+        return httpx.Response(200, request=httpx.Request("GET", url), json={
+            "available_lts_releases": [8, 11, 17, 21, 25],
+            "available_releases": [8, 11, 17, 21, 25, 26],
+            "most_recent_lts": 25,
+            "most_recent_feature_release": 26,
+            "tip_version": 29,
+        })
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    res = fetch_adoptium_temurin_releases()
     assert res["schema"] == "mmit.server.adoptium_openjdk_releases.v1"
     assert 21 in res["available_lts_releases"]
     assert res["most_recent_lts"] >= 21

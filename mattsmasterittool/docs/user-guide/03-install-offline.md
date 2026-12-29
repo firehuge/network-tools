@@ -23,6 +23,8 @@ bash install/container/install-container.sh --accept-license --port 8080
 
 The app runs as the non-root user `mmit` and keeps its data in the `mmit-data` volume.
 
+The container trusts forwarded client addresses only from `127.0.0.1` unless you set `MMIT_FORWARDED_ALLOW_IPS`. The Compose file in `install/container` sets this to its bundled nginx automatically. If nginx or another proxy runs in its own container, connect both containers to a network where the proxy has a fixed address, and set `MMIT_FORWARDED_ALLOW_IPS` to that address. For TLS, use the Compose file or see `install/container/README.md`.
+
 ## Linux install
 
 1. Unpack the release archive and change into the MMIT folder.

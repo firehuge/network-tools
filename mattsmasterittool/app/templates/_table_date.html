@@ -1,0 +1,7 @@
+{% macro table_date(value) -%}
+{%- if value -%}
+{%- for part in (value|string).split(" ") -%}
+<span class="table-date">{{ part }}</span>{% if not loop.last %} {% endif %}
+{%- endfor -%}
+{%- endif -%}
+{%- endmacro %}

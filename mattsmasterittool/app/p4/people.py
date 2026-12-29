@@ -36,6 +36,178 @@ CREATE TABLE IF NOT EXISTS people_customers(person_id INTEGER, org_id INTEGER, r
 CREATE TABLE IF NOT EXISTS people_sync_queue(id INTEGER PRIMARY KEY, kind TEXT, person_id INTEGER, username TEXT, value TEXT, detail TEXT, status TEXT DEFAULT 'Pending', who TEXT, ts TEXT, done_by TEXT, done_ts TEXT);
 """
 
+def _team_sql(c, operation, table, col, args):
+    """Run a reference query using identifiers discovered from database metadata."""
+    import re
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", col):
+        raise RuntimeError("Unsupported team reference identifier; duplicate teams were not changed")
+    from string import Template
+    templates = {
+        "count": 'SELECT COUNT(*) FROM "$table" WHERE "$col"=?',
+        "move": 'UPDATE "$table" SET "$col"=? WHERE "$col"=?',
+    }
+    return c.execute(Template(templates[operation]).substitute(table=table, col=col), args)
+
+
+def _team_references(c):
+    """Find every scalar team identifier, including additional columns and declared foreign keys."""
+    from .. import db
+    refs = {("team_members", "team_id")}
+    if db._backend_engine() == "postgresql":
+        tables = {r[0] for r in c.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND table_type='BASE TABLE'").fetchall()}
+        for t, col, typ in c.execute(
+            "SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema=current_schema()").fetchall():
+            _add_team_column(refs, t, col)
+        for t, col in c.execute(
+            "SELECT tc.table_name, kcu.column_name FROM information_schema.table_constraints tc "
+            "JOIN information_schema.key_column_usage kcu ON tc.constraint_name=kcu.constraint_name AND tc.table_schema=kcu.table_schema "
+            "JOIN information_schema.constraint_column_usage ccu ON tc.constraint_name=ccu.constraint_name AND tc.table_schema=ccu.table_schema "
+            "WHERE tc.constraint_type='FOREIGN KEY' AND tc.table_schema=current_schema() AND ccu.table_name='teams'").fetchall():
+            refs.add((t, col))
+    else:
+        rows = c.execute("SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
+        tables = {r[0] for r in rows}
+        for t, sql in rows:
+            if "team" not in (sql or "").lower(): continue
+            for col in c.execute("SELECT name, type FROM pragma_table_info(?)", (t,)).fetchall():
+                _add_team_column(refs, t, col[0])
+            for fk in c.execute("SELECT \"table\", \"from\" FROM pragma_foreign_key_list(?)", (t,)).fetchall():
+                if fk[0] == "teams": refs.add((t, fk[1]))
+    refs = {(t, col) for t, col in refs if t in tables and t not in ("audit", "audit_anchors")}
+    return sorted(refs), tables
+
+
+def _add_team_column(refs, table, col):
+    name = col.lower()
+    if name == "team_id" or name.endswith("_team_id"):
+        refs.add((table, col))
+
+
+def _single_org(c):
+    orgs = c.execute("SELECT id FROM orgs").fetchall()
+    return orgs[0][0] if len(orgs) == 1 else None
+
+
+def _team_default(n, g):
+    return {"name": n, "kind": "Function", "role_group": g, "queue_name": g,
+            "description": f"{n} ticket queue, monitoring owner team and on-call group",
+            "lead_person_id": None, "active": 1}
+
+
+def _saved_team_views(c, tables):
+    if "saved_views" not in tables: return []
+    return [dict(r) for r in c.execute("SELECT id, query FROM saved_views WHERE page=?", ("/people",)).fetchall()]
+
+
+def _view_team_ids(query):
+    from urllib.parse import parse_qsl
+    return {int(v) for k, v in parse_qsl(query or "", keep_blank_values=True) if k == "team" and v.isdigit()}
+
+
+def _cleanup_duplicate_teams(c):
+    """Merge default-team duplicates only on a single-organization install. Preserve every customized team."""
+    oid = _single_org(c)
+    if oid is None: return
+    groups = []
+    for n, g in SEED_TEAMS:
+        rows = [dict(r) for r in c.execute(
+            "SELECT * FROM teams WHERE name=? AND (org_id=? OR org_id IS NULL) ORDER BY id", (n, oid)).fetchall()]
+        if len(rows) > 1: groups.append((n, g, rows))
+    if not groups: return
+
+    # Serialize with adoption and user edits, then re-read before moving anything.
+    c.execute("UPDATE teams SET id=id WHERE id=?", (groups[0][2][0]["id"],))
+    if _single_org(c) != oid: return
+
+    from .. import auditrec
+    refs, tables = _team_references(c)
+    manual = {r[0] for r in c.execute("SELECT action FROM audit WHERE action LIKE 'people: team #% created'").fetchall()}
+    changes = []
+    for n, g, _ in groups:
+        rows = [dict(r) for r in c.execute(
+            "SELECT * FROM teams WHERE name=? AND (org_id=? OR org_id IS NULL) ORDER BY id", (n, oid)).fetchall()]
+        if len(rows) < 2: continue
+        expected = _team_default(n, g)
+
+        def customized(t):
+            if any(t.get(k) != v for k, v in expected.items()): return True
+            return f"people: team #{t['id']} created" in manual
+
+        views = _saved_team_views(c, tables)
+
+        def ref_count(t):
+            tid = t["id"]
+            count = 0
+            for table, col in refs:
+                count += _team_sql(c, "count", table, col, (tid,)).fetchone()[0]
+            count += sum(1 for v in views if tid in _view_team_ids(v["query"]))
+            return count
+
+        counts = {t["id"]: ref_count(t) for t in rows}
+        keep = min(rows, key=lambda t: (not customized(t), counts[t["id"]] == 0, -counts[t["id"]],
+                                       t["org_id"] != oid, t["id"]))
+        removed = [t for t in rows if t["id"] != keep["id"] and not customized(t)]
+        if not removed: continue
+        kept_id = keep["id"]
+        for dup in removed:
+            old = dup["id"]
+            moved = {}
+            overlaps = []
+            for m in [dict(r) for r in c.execute("SELECT * FROM team_members WHERE team_id=?", (old,)).fetchall()]:
+                existing = c.execute("SELECT * FROM team_members WHERE team_id=? AND person_id=?",
+                                     (kept_id, m["person_id"])).fetchone() if m["person_id"] is not None else c.execute(
+                                         "SELECT * FROM team_members WHERE team_id=? AND person_id IS NULL", (kept_id,)).fetchone()
+                if existing:
+                    existing = dict(existing)
+                    overlaps.append(m)
+                    if m["person_id"] is None:
+                        c.execute("DELETE FROM team_members WHERE team_id=? AND person_id IS NULL", (old,))
+                    else:
+                        rank = {"Member": 0, "Backup": 1, "Lead": 2}
+                        if rank.get(m["member_role"], -1) > rank.get(existing["member_role"], -1):
+                            c.execute("UPDATE team_members SET member_role=? WHERE team_id=? AND person_id=?",
+                                      (m["member_role"], kept_id, m["person_id"]))
+                        c.execute("DELETE FROM team_members WHERE team_id=? AND person_id=?", (old, m["person_id"]))
+            for table, col in refs:
+                cur = _team_sql(c, "move", table, col, (kept_id, old))
+                if cur.rowcount and cur.rowcount > 0:
+                    moved[table + "." + col] = cur.rowcount
+            from urllib.parse import parse_qsl, urlencode
+            for v in _saved_team_views(c, tables):
+                if old in _view_team_ids(v["query"]):
+                    pairs = parse_qsl(v["query"] or "", keep_blank_values=True)
+                    pairs = [(k, str(kept_id) if k == "team" and val.isdigit() and int(val) == old else val) for k, val in pairs]
+                    c.execute("UPDATE saved_views SET query=? WHERE id=?", (urlencode(pairs), v["id"]))
+                    moved["saved_views.query"] = moved.get("saved_views.query", 0) + 1
+            c.execute("DELETE FROM teams WHERE id=?", (old,))
+            entry = {"removed": dup, "kept_id": kept_id, "moved": moved}
+            if overlaps: entry["overlapping_memberships"] = overlaps
+            changes.append(entry)
+
+        # Preserve visibility when the customized or referenced survivor had not yet been adopted.
+        if keep["org_id"] is None and any(t["org_id"] == oid for t in removed):
+            other = c.execute("SELECT id FROM teams WHERE name=? AND org_id=?", (n, oid)).fetchone()
+            if not other:
+                c.execute("UPDATE teams SET org_id=? WHERE id=?", (oid, kept_id))
+                changes[-1]["kept_org_id"] = oid
+
+    if changes:
+        action = f"people: default team cleanup removed {len(changes)} duplicate teams; " + json.dumps(changes, sort_keys=True, separators=(",", ":"), default=str)
+        et, oc, _ = auditrec.classify(action, "system")
+        c.execute("INSERT INTO audit(ts,who,action,event_type,outcome,src_ip,session_hash,target) VALUES(?,?,?,?,?,?,?,?)",
+                  (now(), "system", action, et, oc, "", "", "teams"))
+
+
+def _team_exists_for_seed(c, name):
+    if c.execute("SELECT id FROM teams WHERE name=? AND org_id IS NULL", (name,)).fetchone(): return True
+    st = c.execute("SELECT v FROM settings WHERE k=?", ("default_org_id",)).fetchone()
+    if not st or not str(st[0] or "").isdigit(): return False
+    did = int(st[0])
+    if _single_org(c) != did: return False
+    return bool(c.execute("SELECT id FROM teams WHERE name=? AND org_id=?", (name, did)).fetchone())
+
+
 def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
@@ -44,9 +216,13 @@ def migrate():
             if col not in cols: c.execute(f"ALTER TABLE people ADD COLUMN {col} {typ}")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_people_username ON people(username) WHERE username IS NOT NULL")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_teams_org_name ON teams(IFNULL(org_id,0), name)")
+    with conn() as c:
+        _cleanup_duplicate_teams(c)
         for n, g in SEED_TEAMS:
-            c.execute("INSERT OR IGNORE INTO teams(org_id, name, kind, role_group, queue_name, description) VALUES(NULL,?,?,?,?,?)",
-                      (n, "Function", g, g, f"{n} ticket queue, monitoring owner team and on-call group"))
+            if _team_exists_for_seed(c, n): continue
+            d = _team_default(n, g)
+            c.execute("INSERT INTO teams(org_id, name, kind, role_group, queue_name, description) VALUES(NULL,?,?,?,?,?) ON CONFLICT DO NOTHING",
+                      (n, d["kind"], d["role_group"], d["queue_name"], d["description"]))
 
 # ---------- access ----------
 def staff(u):

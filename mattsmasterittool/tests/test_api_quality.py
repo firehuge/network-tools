@@ -184,7 +184,25 @@ with TestClient(app) as web, TestClient(app) as ta, TestClient(app) as tb, TestC
     ok("the OpenAPI document needs a signed-in session or a valid key (anonymous and bad keys get 401)")
     cr = s["paths"]["/api/v1/tickets"]["post"]; assert any(p["name"] == "Idempotency-Key" and p["required"] for p in cr["parameters"]) and "title" in cr["requestBody"]["content"]["application/json"]["schema"]["properties"] and "201" in cr["responses"] and "422" in cr["responses"]; ok("the document describes the create body, the Idempotency-Key header and the error responses")
     ls = s["paths"]["/api/v1/tickets"]["get"]; names = {p["name"] for p in ls["parameters"]}; assert {"limit", "after_id", "page", "q", "sort", "f_priority", "f_created", "status"} <= names and "oauth2" in ls["security"][0] and "tickets:read" in ls["security"][0]["oauth2"]; ok("list endpoints document paging, q, sort, one f_<column> per column and their scope")
-    assert set(s["components"]["securitySchemes"]) == {"oauth2", "bearer"} and "tickets:write" in s["components"]["securitySchemes"]["oauth2"]["flows"]["clientCredentials"]["scopes"] and {"Error", "OAuthError"} <= set(s["components"]["schemas"]); ok("security schemes, scopes (including the new write scopes) and the error schema are in it")
+    assert set(s["components"]["securitySchemes"]) == {"oauth2", "bearer", "session"} and "tickets:write" in s["components"]["securitySchemes"]["oauth2"]["flows"]["clientCredentials"]["scopes"] and {"Error", "OAuthError"} <= set(s["components"]["schemas"]); ok("security schemes, scopes (including the new write scopes) and the error schema are in it")
+    hr_session_routes = {
+        "/api/v1/compliance/hr-case-sla-hygiene-audit",
+        "/api/v1/compliance/server-hr-activity-audit",
+        "/api/v1/compliance/server-hr-case-open-it-ticket-linkage-audit",
+        "/api/v1/compliance/server-hr-notes-audit",
+    }
+    session_ops = []
+    for path, ops in s["paths"].items():
+        for method, op in ops.items():
+            if not isinstance(op, dict):
+                continue
+            schemes = {name for item in (op.get("security") or []) for name in item}
+            if "session" in schemes:
+                session_ops.append((method.upper(), path, op.get("security")))
+    assert {path for _, path, _ in session_ops} == hr_session_routes, session_ops
+    assert all(sec == [{"session": []}] for _, _, sec in session_ops), session_ops
+    ok("the session security scheme is used only by the four HR session routes")
+
     pg = web.get("/apidocs"); assert pg.status_code == 200 and "Idempotency-Key" in pg.text and "/apitokens" in pg.text and "f_priority" in pg.text and "cdn" not in re.sub(r'nonce="[^"]*"', "", pg.text.lower()) and "http://" not in re.sub(r"https?://HOST", "", pg.text).replace("http://www.w3.org", ""); ok("the docs page lists endpoints, scopes and examples, offline (the random CSP nonce is ignored: it can contain 'cdn' by chance)")
     apiq.DEPRECATED["/api/v1/tickets"] = {"sunset": "Thu, 01 Jul 2027 00:00:00 GMT", "link": "/docs/api/README.md#deprecations"}
     try: r = api.get("/api/v1/tickets?limit=1", headers=H(TA)); assert r.headers["deprecation"] == "true" and r.headers["sunset"].startswith("Thu, 01 Jul 2027") and 'rel="deprecation"' in r.headers["link"]

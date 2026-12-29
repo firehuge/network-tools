@@ -227,6 +227,10 @@ def authenticate(request: Request, scope: str | None):
     st["api_tok"] = {"client_id": t["client_id"], "token_id": t["token_hash"][:12], "kind": t.get("kind") or "oauth", "scopes": t["scopes"] or ""}
     if t.get("revoked") or (t.get("exp") or 0) <= time.time():
         note_fail(request); raise ApiError(401, "invalid_token", "Invalid or expired token", {"WWW-Authenticate": 'Bearer error="invalid_token"'})
+    if t.get("client_id"):
+        clients = ten.q_raw("SELECT disabled FROM api_clients WHERE client_id=?", (t["client_id"],))
+        if clients and clients[0]["disabled"]:
+            note_fail(request); raise ApiError(401, "invalid_token", "Invalid or expired token", {"WWW-Authenticate": 'Bearer error="invalid_token"'})
     if not _ip_ok(ip, t.get("allow_ips")):
         raise ApiError(403, "ip_not_allowed", "This token may not be used from this address")
     if scope is not None and scope not in (t["scopes"] or "").split():
@@ -235,7 +239,7 @@ def authenticate(request: Request, scope: str | None):
     if oid is None: raise ApiError(401, "no_org_scope", "Token has no org scope")
     t["allowed"] = allowed_orgs(t)
     if not t["allowed"]: raise ApiError(403, "org_not_allowed", "None of this key's customers exist any more")
-    limit = rate_per_min(); ok, remaining, reset, n = _hit("tok:" + t["client_id"], limit)
+    limit = rate_per_min(); ok, remaining, reset, n = _hit("tok:" + (t["client_id"] or ""), limit)
     st["api_rl"] = _rl_headers(limit, remaining, reset)
     if not ok:
         wait = max(1, int(reset - time.time()))

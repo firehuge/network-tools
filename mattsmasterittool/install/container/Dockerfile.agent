@@ -1,5 +1,6 @@
 # MMIT Container & Kubernetes Agent (Node DaemonSet + Pod/Task Sidecar)
 # Minimal non-root image (UID 65532), readOnlyRootFilesystem-compatible, outbound TCP 443 only.
+# On SELinux, add :ro,z to read-only host file mounts. Do not relabel the container runtime socket.
 FROM python:3.12-slim
 
 LABEL org.opencontainers.image.licenses="Apache-2.0" \

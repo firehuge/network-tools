@@ -1,6 +1,6 @@
 """Enterprise authentication: OIDC SSO (Authorization Code + PKCE S256, single-use state/nonce,
 JWKS verification, claim-to-role mapping, require-SSO with break-glass platform admin) and
-optional fail-closed mTLS / PIV-CAC header authentication gated by MMIT_TRUSTED_PROXY_CIDRS."""
+optional fail-closed mTLS / PIV-CAC header authentication gated by MMIT_TRUSTED_PROXY_CIDRS and the proxy key."""
 from __future__ import annotations
 
 import base64
@@ -687,7 +687,11 @@ def trusted_proxy_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Netwo
 
 def peer_is_trusted_proxy(request: Request) -> tuple[bool, str]:
     """Check the actual peer socket IP against MMIT_TRUSTED_PROXY_CIDRS (fail-closed)."""
-    peer = (request.client.host if request.client and request.client.host else "").strip()
+    if "mmit.original_client" in request.scope:
+        original = request.scope["mmit.original_client"]
+    else:
+        original = request.scope.get("client")
+    peer = (str(original[0]) if original else "").strip()
     nets = trusted_proxy_networks()
     if not nets or not peer:
         return False, peer
@@ -755,6 +759,38 @@ def resolve_mtls_user(subject_dn: str, san_upn: str) -> dict | None:
     return None
 
 
+def _upn_from_proxy_certificate(value: str) -> str:
+    """Read the UPN from a verified certificate forwarded by the proxy."""
+    if not value:
+        return ""
+    import urllib.parse
+    from cryptography import x509
+    try:
+        decoded = urllib.parse.unquote(value)
+        if "BEGIN CERTIFICATE" in decoded:
+            cert = x509.load_pem_x509_certificate(decoded.encode())
+        else:
+            cert = x509.load_der_x509_certificate(base64.b64decode(value, validate=True))
+        san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        for other in san.get_values_for_type(x509.OtherName):
+            if other.type_id.dotted_string == "1.3.6.1.4.1.311.20.2.3":
+                raw = other.value
+                # DER UTF8String, as defined for the Microsoft UPN otherName.
+                if len(raw) >= 2 and raw[0] == 0x0C:
+                    offset, length = 2, raw[1]
+                    if length & 0x80:
+                        count = length & 0x7F
+                        if not count or count > 2 or len(raw) < 2 + count:
+                            continue
+                        length = int.from_bytes(raw[2:2 + count], "big")
+                        offset += count
+                    if len(raw) == offset + length:
+                        return raw[offset:].decode("utf-8").strip()
+    except Exception:
+        return ""
+    return ""
+
+
 @router.get("/auth/mtls/login")
 def mtls_login(request: Request):
     from .banner import gate as _bn_gate
@@ -775,6 +811,23 @@ def mtls_login(request: Request):
         )
         raise HTTPException(403, "Client certificate authentication is only accepted from a trusted proxy")
 
+    supplied = request.headers.getlist("x-mmit-proxy-key")
+    try:
+        from .sso import cac_key
+        expected = cac_key()
+    except OSError:
+        expected = ""
+    candidate = supplied[0] if len(supplied) == 1 else ""
+    if not expected or not candidate or not secrets.compare_digest(candidate.encode("utf-8", "surrogateescape"), expected.encode("utf-8", "surrogateescape")):
+        _audit_event(
+            None,
+            f"mtls header authentication rejected: missing or invalid proxy key from {peer or 'unknown'}",
+            event_type="auth.mtls.invalid_proxy_key",
+            outcome="failure",
+            request=request,
+        )
+        raise HTTPException(403, "Client certificate authentication is only accepted from a trusted proxy")
+
     verify = (request.headers.get("x-ssl-client-verify") or "").strip()
     if verify != "SUCCESS":
         _audit_event(
@@ -788,6 +841,8 @@ def mtls_login(request: Request):
 
     dn = (request.headers.get("x-ssl-client-s-dn") or "").strip()
     upn = (request.headers.get("x-ssl-client-san-upn") or "").strip()
+    if not upn:
+        upn = _upn_from_proxy_certificate((request.headers.get("x-ssl-client-cert") or "").strip())
     if not dn and not upn:
         _audit_event(
             None,

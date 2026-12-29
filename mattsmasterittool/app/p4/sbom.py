@@ -774,6 +774,9 @@ def audit_openssf_repo(repo: str, *, org_id: int | None = None, fetcher=None, au
     slug = _normalize_github_repo(repo)
     fn = fetcher or fetch_openssf_scorecard
     raw = fn(slug)
+    raw_checks = raw.get("checks")
+    if not isinstance(raw_checks, list) or not any(isinstance(ch, dict) for ch in raw_checks):
+        raise ValueError("OpenSSF Scorecard response did not include any checks; the repository needs to be checked again")
     score = round(float(raw.get("score") or 0.0), 2)
     grade = "A" if score >= 8.0 else "B" if score >= 6.5 else "C" if score >= 5.0 else "D" if score >= 3.5 else "F"
     checks_out = []
@@ -810,6 +813,19 @@ def audit_openssf_repo(repo: str, *, org_id: int | None = None, fetcher=None, au
     }
 
 
+def _openssf_saved_list(value):
+    try:
+        data = json.loads(value or "[]")
+    except (TypeError, ValueError):
+        return []
+    return data if isinstance(data, list) else []
+
+
+def _openssf_cache_incomplete(row) -> bool:
+    """Rows saved while the scorecard fetcher was overwritten have no individual checks."""
+    return not any(isinstance(ch, dict) for ch in _openssf_saved_list(row.get("checks_json")))
+
+
 @router.get("/api/v1/sbom/openssf-scorecard")
 def api_sbom_openssf_scorecard(request: Request, repo: str = "", refresh: int = 0, org: int = 0):
     from . import apiq
@@ -837,34 +853,45 @@ def api_sbom_openssf_scorecard(request: Request, repo: str = "", refresh: int = 
         except ValueError as exc:
             raise ApiError(400, "invalid_request", str(exc))
         existing = _R("SELECT * FROM sbom_openssf_scores WHERE repo=?", (slug,))
-        if existing and not refresh:
+        if existing:
             row = dict(existing[0])
-            row["top_risks"] = json.loads(row.pop("top_risks_json", "[]") or "[]")
-            row["checks"] = json.loads(row.pop("checks_json", "[]") or "[]")
-            return JSONResponse(row)
+            if view is not None and (row.get("org_id") is None or int(row["org_id"]) not in view):
+                raise ApiError(404, "not_found", "OpenSSF Scorecard not found")
+            if not refresh and not _openssf_cache_incomplete(row):
+                row["top_risks"] = json.loads(row.pop("top_risks_json", "[]") or "[]")
+                row["checks"] = json.loads(row.pop("checks_json", "[]") or "[]")
+                return JSONResponse(row)
         try:
-            return JSONResponse(audit_openssf_repo(slug, org_id=write_org))
+            owner = dict(existing[0]).get("org_id") if existing and not refresh else write_org
+            return JSONResponse(audit_openssf_repo(slug, org_id=owner))
         except Exception as exc:
             raise ApiError(502, "upstream_error", f"OpenSSF Scorecard lookup failed: {str(exc)[:120]}")
 
     rows = _R(
-        "SELECT org_id, repo, score, grade, scorecard_date, top_risks_json, audited_at "
+        "SELECT org_id, repo, score, grade, scorecard_date, top_risks_json, checks_json, audited_at "
         "FROM sbom_openssf_scores ORDER BY score ASC, repo ASC LIMIT 100",
         (),
     )
-    items = [
-        {
-            "org_id": r["org_id"],
+    items = []
+    for r in rows:
+        if view is not None and (r.get("org_id") is None or int(r["org_id"]) not in view):
+            continue
+        item = {
+            "org_id": r.get("org_id"),
             "repo": r["repo"],
             "score": r["score"],
             "grade": r["grade"],
-            "scorecard_date": r["scorecard_date"],
-            "top_risks": json.loads(r["top_risks_json"] or "[]"),
-            "audited_at": r["audited_at"],
+            "scorecard_date": r.get("scorecard_date"),
+            "top_risks": _openssf_saved_list(r.get("top_risks_json")),
+            "audited_at": r.get("audited_at"),
         }
-        for r in rows
-        if view is None or (r.get("org_id") is not None and int(r["org_id"]) in view)
-    ]
+        if _openssf_cache_incomplete(r):
+            item.update({
+                "needs_refresh": True,
+                "top_risks": None,
+                "message": "Saved checks are incomplete. Open this repository to look up its scorecard again.",
+            })
+        items.append(item)
     return JSONResponse({"scorecards": items, "count": len(items)})
 
 
@@ -4781,10 +4808,10 @@ def api_sbom_supply_chain_provenance_audit(
 OPENSSF_SCORECARD_BASE = "https://api.securityscorecards.dev/projects/github.com"
 import re as _ossf_re
 _GH_SLUG_RE = _ossf_re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,38}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
-_OPENSSF_MAX_BYTES = 512 * 1024
+_OPENSSF_CHECK_MAX_BYTES = 512 * 1024
 
 
-def fetch_openssf_scorecard(repo_slug: str, *, http_get=None, timeout: int = 12) -> dict:
+def fetch_openssf_scorecard_by_check(repo_slug: str, *, http_get=None, timeout: int = 12) -> dict:
     """Fetch live OpenSSF Scorecard v2 security posture for a GitHub repo (zero-key, SSRF-locked, 512 KiB max)."""
     import json as _json
 
@@ -4805,8 +4832,8 @@ def fetch_openssf_scorecard(repo_slug: str, *, http_get=None, timeout: int = 12)
             follow_redirects=False,
         )
         r.raise_for_status()
-        body = r.content[: _OPENSSF_MAX_BYTES + 1]
-        if len(body) > _OPENSSF_MAX_BYTES:
+        body = r.content[: _OPENSSF_CHECK_MAX_BYTES + 1]
+        if len(body) > _OPENSSF_CHECK_MAX_BYTES:
             raise ValueError("OpenSSF Scorecard response exceeded 512 KiB safety limit")
         data = _json.loads(body.decode("utf-8"))
 
@@ -4837,7 +4864,7 @@ def audit_server_dependencies_openssf_scorecard(
     results = []
     findings = []
     for slug in repo_slugs or []:
-        sc = fetch_openssf_scorecard(slug, http_get=http_get)
+        sc = fetch_openssf_scorecard_by_check(slug, http_get=http_get)
         results.append({"repo": sc["repo"], "score": sc["score"], "date": sc["date"]})
         if sc["score"] < float(min_score):
             findings.append({

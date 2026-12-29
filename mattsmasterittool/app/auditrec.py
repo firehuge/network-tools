@@ -65,7 +65,7 @@ def request_context():
     except Exception:
         return "", ""
 
-def record(who, action, event_type=None, outcome=None, target=None, src_ip=None, session_hash=None, ts=None):
+def record(who, action, event_type=None, outcome=None, target=None, src_ip=None, session_hash=None, ts=None, spool=True):
     """Write one audit row. Never raises: on failure the row is spooled and counted."""
     from .db import conn, now
     et, oc, tg = classify(action, who)
@@ -86,7 +86,8 @@ def record(who, action, event_type=None, outcome=None, target=None, src_ip=None,
                 c.execute("INSERT INTO audit(ts,who,action) VALUES(?,?,?)", row[:3])   # before the v2 migration has run
         return True
     except Exception as e:
-        _spool(row, e); return False
+        if spool: _spool(row, e)
+        return False
 
 def _spool(row, err):
     STATS["write_failures"] += 1; STATS["last_failure"] = f"{type(err).__name__}: {str(err)[:160]}"

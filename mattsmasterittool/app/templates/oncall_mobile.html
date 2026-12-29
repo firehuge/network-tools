@@ -7,8 +7,8 @@ button,.btn{flex:1;padding:14px;font-size:17px;border:0;border-radius:8px;backgr
 <div class="c">{% if oncall_now %}🟢 You are on call now: <b>{{ oncall_now|join(', ') }}</b>{% else %}You are not on call right now.{% endif %}</div>
 <h2>Open pages ({{pages|length}})</h2>
 {% for p in pages %}<div class="c {{ 't' if p.status=='Triggered' else 'a' }}"><b>#{{p.id}} {{p.title}}</b><div class="m">{{p.severity}} · {{p.status}}{% if p.acked_by %} by {{p.acked_by}}{% endif %} · {{p.ts}}</div>
-{% if p.detail %}<div>{{p.detail[:300]}}</div>{% endif %}<div class="b">{% if p.status=='Triggered' %}<form method="post" action="/m/oncall/pages/{{p.id}}/ack" class="bf"><button>Acknowledge</button></form>{% endif %}
-<form method="post" action="/m/oncall/pages/{{p.id}}/resolve" class="bf"><button class="r">Resolve</button></form></div></div>
+{% if p.detail %}<div>{{p.detail[:300]}}</div>{% endif %}<div class="b">{% if p.status=='Triggered' %}<form method="post" action="/m/oncall/pages/{{p.id}}/ack" class="bf"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button>Acknowledge</button></form>{% endif %}
+<form method="post" action="/m/oncall/pages/{{p.id}}/resolve" class="bf"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="r">Resolve</button></form></div></div>
 {% else %}<div class="c m">No open pages. 🎉</div>{% endfor %}
 <h2>Who's on call</h2>
 {% for s in scheds %}<div class="c"><b>{{s.name}}</b> <span class="m">{{s.group_name}}</span><br>{{s.now or '—'}}{% if s.phone %} · <a href="tel:{{s.phone}}">📞 {{s.phone}}</a>{% endif %}</div>{% else %}<div class="c m">No schedules.</div>{% endfor %}

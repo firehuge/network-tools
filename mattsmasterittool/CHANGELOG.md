@@ -6,6 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [40.4.0-beta.1] - 2026-12-29
+
+### Security
+- Require the proxy key for client certificate sign-in, and enforce CSRF checks on state-changing requests received through the web server. Custom scripts that change data through the web server without their own credential now get a 403 and need an API token.
+- Trust forwarded client addresses only from the bundled container proxy.
+- Keep HR case details inside a signed-in HR session. HR case numbers, categories such as "termination", and whether a case had an HR owner were visible to compliance:read tokens, administrators, ISSOs and auditors from 11.5.0-beta.1 through 40.3.0-beta.1, not note contents or staff names. The four checks now need a signed-in HR group member, API tokens cannot call them, and scores may shift. Review those tokens and any reports already shared. The audit log still shows HR case numbers and actions to administrators, auditors and audit:read tokens.
+- Refuse tokens from disabled API clients.
+- Separate overwritten scorecard and audit functions. Individual scorecard checks were dropped, and saved scorecards could be seen by or moved to another organization. Look again at earlier scorecards.
+
+### Fixed
+- Restore the supported devices and agent tables on the About page, which were empty.
+- Stop duplicate default teams on single-organization installs.
+- Stop the availability report failing when rendered as Markdown.
+- Match proxy upload limits to the application.
+- Correct the FAQ lockout wording. A lockout is not a fixed 15 minutes.
+
+### Added
+- Local command to reset a lost administrator password.
+- NIST SP 800-107 and NIST SP 800-38F auditors.
+
+### Known issues
+- The Executive posture tab under Business > Finance shows an error.
+- API tokens get an error on the privacy report's Markdown export. JSON works.
+
+### Notes
+- SAML sign-in is untested with a real identity provider and may still fail.
+- Docker itself and replacing the web server config on a regular Linux install were not tested.
+- On 40.3 with Podman and SELinux the bundled nginx could not read its config.
+- Some guide screenshots still show 40.0 layouts.
+
 ## [40.3.0-beta.1] - 2026-12-28
 
 ### Highlights

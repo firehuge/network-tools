@@ -42,7 +42,7 @@ def test_165p_milestone_auditors_and_rollup(tmp_path, monkeypatch):
     r162 = report_builder.audit_custom_report_builder()
     r163 = ocr.audit_ocr_pipeline_integrity()
     r164 = timekeep.audit_timekeeping_approval_integrity()
-    r165 = hr.audit_hr_case_sla_hygiene()
+    r165 = hr.audit_hr_case_sla_hygiene({"username": "svc-hr", "group_list": ["HR"]})
 
     assert r161["finding_count"] >= 3 and r161["score"] < 100
     assert r162["finding_count"] >= 3 and r162["score"] < 100
@@ -58,9 +58,10 @@ def test_165p_milestone_auditors_and_rollup(tmp_path, monkeypatch):
         "custom_report_builder",
         "ocr_pipeline_integrity",
         "timekeeping_approval_integrity",
-        "hr_case_sla_hygiene",
     ):
         assert k in keys
+
+    assert "hr_case_sla_hygiene" not in keys
 
     assert "Program Delivery Gates" in pm._render_program_delivery_raid_md(r161)
     assert "Custom Report Builder" in report_builder._render_custom_report_builder_md(r162)

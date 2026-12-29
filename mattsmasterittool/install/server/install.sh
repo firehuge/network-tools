@@ -37,7 +37,7 @@ while [ $# -gt 0 ]; do
     --standalone) STANDALONE=1 ;;
     --tls-profile) TLS_PROFILE="$2"; shift ;;
     --uninstall) UNINSTALL=1 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) awk 'NR == 1 { next } /^#/ { print; next } { exit }' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (see --help)"; exit 1 ;;
   esac; shift
 done

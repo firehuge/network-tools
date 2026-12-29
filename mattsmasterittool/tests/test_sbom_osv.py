@@ -162,9 +162,15 @@ def test_registry_drift_pypi_npm_and_allowlist(monkeypatch):
         from app.p4 import init13, sbom
         init13()
 
-        with pytest.raises(ValueError):
-            sbom.fetch_registry_latest("cargo", "serde")
-        with pytest.raises(ValueError):
+        import httpx
+
+        def no_network(*args, **kwargs):
+            raise AssertionError("Rejected registry lookups must not make network calls")
+
+        monkeypatch.setattr(httpx, "Client", no_network)
+        with pytest.raises(ValueError, match="ecosystem must be one of"):
+            sbom.fetch_registry_latest("unsupported_ecosystem", "serde")
+        with pytest.raises(ValueError, match="not allow-listed"):
             sbom.fetch_registry_latest("pypi", "fastapi", base_url="https://172.16.0.10")
 
         r1 = sbom.check_registry_drift(

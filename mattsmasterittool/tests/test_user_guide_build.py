@@ -102,14 +102,34 @@ HOST = re.compile(
 )
 
 
+def _guide_ip_allowed(value):
+    """Only the loopback address 127.0.0.1 may appear in guide sources."""
+    return value == "127.0.0.1"
+
+
+def _guide_source_problems(name, text):
+    bad = []
+    for rx in (IPV4, HOST, re.compile(r"https?://", re.I), re.compile(r"\blocalhost\b", re.I)):
+        for m in rx.finditer(text):
+            if rx is IPV4 and _guide_ip_allowed(m.group(0)):
+                continue
+            bad.append(f"{name}: {m.group(0)}")
+    return bad
+
+
 def test_no_hostnames_or_ips_in_guide_sources():
     bad = []
     for src in guide_sources():
-        text = src.read_text(encoding="utf-8")
-        for rx in (IPV4, HOST, re.compile(r"https?://", re.I), re.compile(r"\blocalhost\b", re.I)):
-            for m in rx.finditer(text):
-                bad.append(f"{src.name}: {m.group(0)}")
+        bad.extend(_guide_source_problems(src.name, src.read_text(encoding="utf-8")))
     assert not bad, bad
+
+
+def test_guide_sources_still_refuse_other_addresses():
+    assert _guide_ip_allowed("127.0.0.1")
+    for value in ("127.0.0.2", "10.0.0.1", "192.0.2.1", "8.8.8.8", "0.0.0.0", "127.0.0.10"):
+        assert not _guide_ip_allowed(value), value
+        assert _guide_source_problems("sample.md", "address " + value) == ["sample.md: " + value]
+    assert _guide_source_problems("sample.md", "loopback 127.0.0.1 and 127.0.0.1/32") == []
 
 
 def test_capture_script_needs_env_and_hides_the_address():

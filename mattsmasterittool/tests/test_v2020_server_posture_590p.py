@@ -2,7 +2,8 @@ from fastapi.testclient import TestClient
 
 from app import db
 from app.main import app
-from app.p4 import grc, tenancy
+from app.p4 import grc, hr, tenancy
+from app.main import user as main_user
 
 
 def test_v2020_server_posture_590p_milestone(tmp_path, monkeypatch):
@@ -51,6 +52,21 @@ def test_v2020_server_posture_590p_milestone(tmp_path, monkeypatch):
             ("/api/v1/compliance/server-intel-awards-audit", "server_intel_awards", "INTEL_AWARD_NEG_VALUE"),
         ]
         for path, pillar, expected_code in endpoints:
+            if pillar in ("server_hr_activity", "server_hr_notes"):
+                assert client.get(path).status_code == 401
+                hr_user = {"username": "svc-hr", "group_list": ["HR"]}
+                monkeypatch.setattr(hr, "user", lambda request: hr_user)
+                try:
+                    r = client.get(path)
+                    assert r.status_code == 200, (path, r.text)
+                    assert r.json()["pillar"] == pillar
+                    assert expected_code in {f["code"] for f in r.json()["findings"]}
+                    rmd = client.get(f"{path}?format=md")
+                    assert rmd.status_code == 200
+                    assert expected_code in rmd.text
+                finally:
+                    monkeypatch.setattr(hr, "user", main_user)
+                continue
             r = client.get(path)
             assert r.status_code == 200, (path, r.text)
             j = r.json()
@@ -67,4 +83,7 @@ def test_v2020_server_posture_590p_milestone(tmp_path, monkeypatch):
         assert rollup["summary"]["pillars_total"] >= 590
         names = {p["key"] for p in rollup["pillars"]}
         for _, pillar, _ in endpoints:
-            assert pillar in names
+            if pillar in ("server_hr_activity", "server_hr_notes"):
+                assert pillar not in names
+            else:
+                assert pillar in names

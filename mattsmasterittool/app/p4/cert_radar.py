@@ -1888,8 +1888,8 @@ def api_v1_cert_ct_radar_audit(request: Request, format: str = "json"):
         return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
     return res
 CERTSPOTTER_API_URL = "https://api.certspotter.com/v1/issuances"
-_CT_DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
-_CT_MAX_BYTES = 2 * 1024 * 1024
+_CERTSPOTTER_CT_DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
+_CERTSPOTTER_CT_MAX_BYTES = 2 * 1024 * 1024
 
 
 def fetch_certspotter_ct_issuances(
@@ -1904,7 +1904,7 @@ def fetch_certspotter_ct_issuances(
     import urllib.parse as _up
 
     dom = (domain or "").strip().lower().rstrip(".")
-    if not _CT_DOMAIN_RE.match(dom):
+    if not _CERTSPOTTER_CT_DOMAIN_RE.match(dom):
         raise ValueError(f"Invalid CT lookup domain: {domain!r}")
     params = {
         "domain": dom,
@@ -1925,8 +1925,8 @@ def fetch_certspotter_ct_issuances(
             follow_redirects=False,
         )
         r.raise_for_status()
-        body = r.content[: _CT_MAX_BYTES + 1]
-        if len(body) > _CT_MAX_BYTES:
+        body = r.content[: _CERTSPOTTER_CT_MAX_BYTES + 1]
+        if len(body) > _CERTSPOTTER_CT_MAX_BYTES:
             raise ValueError("Cert Spotter response exceeded 2 MiB safety limit")
         data = _json.loads(body.decode("utf-8"))
 

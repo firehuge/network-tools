@@ -35,6 +35,8 @@ SCREENSHOTS_PLACED = 0
 # Chapter markers and the screenshot file captured for each one.
 # A marker with no captured file stays a short placeholder in the PDF.
 SCREENSHOT_FILES = {
+    "the first-admin page": "first-admin.png",
+    "the home page and menu": "home.png",
     "the server patching page with the summary, patch groups and server list": "p5-server-patching.png",
     "the software inventory page filtered by software name": "p5-software-inventory.png",
     "a patch job page with its status and captured output": "p5-patch-job.png",
@@ -51,8 +53,6 @@ SCREENSHOT_FILES = {
     "the backup restore verification page with run history": "p6-restore-tests.png",
 }
 PROSE_SCREENSHOTS = {
-    "screenshot of the first-admin page": ("first-admin.png", "The first-admin page"),
-    "screenshot of the home page and menu": ("home.png", "The home page and menu"),
 }
 SHOT_MARK = re.compile(r"^\[Screenshot:\s*(.+?)\]\s*$", re.I)
 MODULE_INDEX_FILE = "26-module-index.md"

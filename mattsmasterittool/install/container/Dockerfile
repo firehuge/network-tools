@@ -18,11 +18,14 @@ COPY install/LEGAL_NOTICE.txt /install/LEGAL_NOTICE.txt
 COPY LICENSE NOTICE THIRD_PARTY_LICENSES /opt/mmit/
 COPY LICENSE NOTICE THIRD_PARTY_LICENSES /install/
 COPY install/container/accept-and-run.sh /accept-and-run.sh
+COPY install/container/start-mmit.py /start-mmit.py
 RUN chmod +x /accept-and-run.sh && mkdir -p /data && chown mmit:mmit /data
+# start-mmit.py trusts forwarded headers only from MMIT_FORWARDED_ALLOW_IPS (default 127.0.0.1).
 ENV MMIT_PORT=8080 ITOPS_DB=/data/itops.db MMIT_CONTAINER=1 ITOPS_SYSLOG_BIND=0.0.0.0 ITOPS_FLOW_BIND=0.0.0.0 PYTHONUNBUFFERED=1
+# To mount a host directory instead of a named volume on SELinux, add :z (or :ro,z for read-only).
 VOLUME /data
 USER mmit
 EXPOSE 8080 5514/udp 5514/tcp 6514/tcp 2055/udp 6343/udp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD curl -fsS -o /dev/null "http://127.0.0.1:${MMIT_PORT:-8080}/login" || exit 1
 # Requires MMIT_ACCEPT_LICENSE=yes on first start (records /data/license_accepted.txt). Apache-2.0 §§ 7–8.
-CMD ["/accept-and-run.sh","sh","-c","[ -s /data/cac_proxy_key ] || (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n' > /data/cac_proxy_key); exec uvicorn app.main:app --host 0.0.0.0 --port ${MMIT_PORT:-8080} --no-server-header --proxy-headers --forwarded-allow-ips=*"]
+CMD ["/accept-and-run.sh","sh","-c","[ -s /data/cac_proxy_key ] || (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n' > /data/cac_proxy_key); exec python /start-mmit.py 0.0.0.0"]

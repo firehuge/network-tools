@@ -8,7 +8,7 @@ Send to IT: Onboarding / Offboarding cases (and a person's profile) spawn one Se
 team / customer assignments and assigned stockroom hardware; HR notes, case details and any separation reason never leave HR."""
 import datetime as dt
 from fastapi import APIRouter, Request, Depends, HTTPException, Form
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from ..db import q, ex, now, conn
 from ..main import user, render, audit
 from .. import nav as _nav
@@ -226,8 +226,61 @@ def person_send_it(pid: int, u=Depends(user), kind: str = Form(...), effective_d
 JINJA = {"hr_is_member": is_hr}
 
 
+SENSITIVE_REPORT_ENTITIES = frozenset({"hr_cases", "hr_notes", "hr_activity"})
+
+
+def public_audit_action(action):
+    """Hide confidential HR case identifiers in general compliance findings; the stored audit row is unchanged."""
+    if isinstance(action, str) and action.strip().lower().startswith("hr:"):
+        return "hr: confidential event"
+    return action
+
+
+def _audit_user(request: Request):
+    """HR audit APIs use the same rule as the HR pages. API tokens are customer-scoped and carry no HR permission."""
+    from ..main import NeedLogin
+    if "authorization" in request.headers:
+        raise HTTPException(403, "HR audits require a signed-in HR session")
+    try:
+        u = user(request)
+    except NeedLogin:
+        raise HTTPException(401, "Sign-in required")
+    if request.session.get("preview_role"):
+        raise HTTPException(404, "Not found")
+    require_hr(u)
+    staff(u)
+    return u
+
+
+def _audit_rows(sql: str) -> list:
+    from .. import db as _db
+    try:
+        with _db.conn() as c:
+            return [dict(r) for r in c.execute(sql).fetchall()]
+    except Exception:
+        return []
+
+
+def _render_hr_audit_md(title: str, data: dict) -> str:
+    lines = [
+        f"# {title}",
+        "",
+        f"- **Score:** {data['score']}/100 ({data['status'].upper()})",
+        f"- **Findings:** {data['summary']['findings_count']}",
+        "",
+        "## Findings",
+    ]
+    if not data["findings"]:
+        lines.append("- None (all checks passed).")
+    else:
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['code']}` ({f['resource']}): {f['detail']}")
+    return "\n".join(lines) + "\n"
+
+
 # ── Pillar 165: HR Case SLA & Joiner/Mover/Leaver IT-Ticket Linkage ────────
-def audit_hr_case_sla_hygiene() -> dict:
+def audit_hr_case_sla_hygiene(u) -> dict:
+    require_hr(u)
     from ..db import q as _q
     from datetime import datetime, timezone, timedelta
 
@@ -332,9 +385,128 @@ def _render_hr_case_sla_md(res: dict) -> str:
 @router.get("/api/v1/compliance/hr-case-sla-hygiene-audit")
 def api_hr_case_sla_hygiene_audit(request: Request, format: str = "json"):
     from fastapi.responses import JSONResponse, PlainTextResponse
-    from . import tenancy as _ten
-    _ten.api_auth(request, "compliance:read")
-    res = audit_hr_case_sla_hygiene()
+    u = _audit_user(request)
+    res = audit_hr_case_sla_hygiene(u)
     if format.lower() in ("md", "markdown"):
-        return PlainTextResponse(_render_hr_case_sla_md(res), media_type="text/markdown")
-    return JSONResponse(res)
+        response = PlainTextResponse(_render_hr_case_sla_md(res), media_type="text/markdown")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    response = JSONResponse(res)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def audit_server_hr_case_open_it_ticket_linkage_audit(u) -> dict:
+    """Pillar 413: HR Onboarding/Offboarding Case IT-Ticket Linkage & Assignment Audit."""
+    require_hr(u)
+    from ..db import q as _q
+    rows = _q("SELECT id, case_no, category, status, assigned_hr, it_ticket_id FROM hr_cases ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        st = (r["status"] or "").lower()
+        if st in ("closed", "completed", "cancelled"):
+            continue
+        res = f"hr_case:{r['id']}:{r['case_no'] or r['category']}"
+        cat = (r["category"] or "").lower()
+        if cat in ("offboarding", "termination", "separation", "onboarding") and not r["it_ticket_id"]:
+            findings.append({"code": "HR_CASE_MISSING_IT_TICKET", "severity": "high", "resource": res, "detail": f"Open {cat} HR case {res} has no linked IT deprovisioning/provisioning ticket."})
+        if not (r["assigned_hr"] or "").strip():
+            findings.append({"code": "HR_CASE_UNASSIGNED", "severity": "medium", "resource": res, "detail": f"Open HR case {res} has no assigned_hr owner."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_hr_case_open_it_ticket_linkage_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"cases_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 PS-4", "SOC 2 CC6.2", "ISO 27001 A.6.5"],
+    }
+
+
+@router.get("/api/v1/compliance/server-hr-case-open-it-ticket-linkage-audit")
+async def api_server_hr_case_open_it_ticket_linkage_audit(request: Request, format: str = "json"):
+    u = _audit_user(request)
+    data = audit_server_hr_case_open_it_ticket_linkage_audit(u)
+    if (format or "").lower() in ("md", "markdown"):
+        response = PlainTextResponse(_render_hr_audit_md("HR Case IT-Ticket Linkage & Assignment Audit", data), media_type="text/markdown")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    response = JSONResponse(data)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def audit_server_hr_activity(u) -> dict:
+    """Pillar 587: HR Case Activity Encrypted Trail & Actor Attribution Audit."""
+    require_hr(u)
+    findings = []
+    rows = _audit_rows("SELECT id, case_id, ts, who, action_enc FROM hr_activity ORDER BY id")
+    for r in rows:
+        res_id = f"hr-activity-{r.get('id')}"
+        if not r.get("case_id"):
+            findings.append({"severity": "high", "code": "HR_ACT_ORPHAN_CASE", "resource": res_id, "detail": "HR activity row is missing case_id."})
+        if not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "HR_ACT_NO_ATTRIBUTION", "resource": res_id, "detail": "HR activity row missing who or ts."})
+        if not (r.get("action_enc") or "").strip():
+            findings.append({"severity": "medium", "code": "HR_ACT_EMPTY_PAYLOAD", "resource": res_id, "detail": "HR activity row has empty encrypted action payload."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_hr_activity",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_activities": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-hr-activity-audit")
+async def api_server_hr_activity_audit(request: Request, format: str = "json"):
+    u = _audit_user(request)
+    data = audit_server_hr_activity(u)
+    if format == "md":
+        response = PlainTextResponse(_render_hr_audit_md("Server HR Activity Audit", data), media_type="text/markdown")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    response = JSONResponse(data)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def audit_server_hr_notes(u) -> dict:
+    """Pillar 588: HR Case Encrypted Notes Visibility & Custody Audit."""
+    require_hr(u)
+    findings = []
+    rows = _audit_rows("SELECT id, case_id, author, ts, note_enc, visibility FROM hr_notes ORDER BY id")
+    valid_vis = {"internal", "restricted", "hr_only", "legal"}
+    for r in rows:
+        res_id = f"hr-note-{r.get('id')}"
+        if not r.get("case_id"):
+            findings.append({"severity": "high", "code": "HR_NOTE_ORPHAN_CASE", "resource": res_id, "detail": "HR note is missing case_id."})
+        if not (r.get("author") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "HR_NOTE_NO_CUSTODY", "resource": res_id, "detail": "HR note missing author or timestamp."})
+        if not (r.get("note_enc") or "").strip():
+            findings.append({"severity": "medium", "code": "HR_NOTE_EMPTY_PAYLOAD", "resource": res_id, "detail": "HR note has empty encrypted note_enc payload."})
+        vis = (r.get("visibility") or "").strip().lower()
+        if vis not in valid_vis:
+            findings.append({"severity": "high", "code": "HR_NOTE_BAD_VISIBILITY", "resource": res_id, "detail": f"HR note has non-restricted visibility='{vis}'."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_hr_notes",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_notes": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-hr-notes-audit")
+async def api_server_hr_notes_audit(request: Request, format: str = "json"):
+    u = _audit_user(request)
+    data = audit_server_hr_notes(u)
+    if format == "md":
+        response = PlainTextResponse(_render_hr_audit_md("Server HR Notes Audit", data), media_type="text/markdown")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    response = JSONResponse(data)
+    response.headers["Cache-Control"] = "no-store"
+    return response

@@ -16,7 +16,7 @@ while [ $# -gt 0 ]; do
     --port) PORT="$2"; shift ;;
     --purge-data) PURGE=1 ;;
     --uninstall) UNINSTALL=1 ;;
-    -h|--help) sed -n '2,6p' "$0"; exit 0 ;;
+    -h|--help) awk 'NR == 1 { next } /^#/ { print; next } { exit }' "$0"; exit 0 ;;
     *) echo "unknown option: $1"; exit 1 ;;
   esac; shift
 done
@@ -36,7 +36,9 @@ echo "Building $IMG with $ENGINE ..."
 FMT=""; [ "$ENGINE" = podman ] && FMT="--format docker"   # keeps the HEALTHCHECK under podman
 "$ENGINE" build -q $FMT -t "$IMG" -f "$HERE/Dockerfile" "$SRC" >/dev/null
 "$ENGINE" rm -f "$NAME" >/dev/null 2>&1 || true
+PROXY_ENV=(-e "MMIT_FORWARDED_ALLOW_IPS=${MMIT_FORWARDED_ALLOW_IPS:-${MMIT_FORWARDED_TRUSTED_CIDRS:-127.0.0.1}}")
 "$ENGINE" run -d --name "$NAME" --restart unless-stopped -e MMIT_ACCEPT_LICENSE=yes -e MMIT_PORT=8080 \
+  "${PROXY_ENV[@]}" \
   -p "$BIND:$PORT:8080" -v "$NAME-data:/data" "$IMG" >/dev/null
 # -L: on a fresh install /login redirects to /setup/first-admin (303 -> 200), so follow it
 code=000; for i in $(seq 1 45); do code=$(curl -sL -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT/login" || true); [ "$code" = 200 ] && break; sleep 2; done

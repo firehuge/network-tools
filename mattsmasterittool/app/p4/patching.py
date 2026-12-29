@@ -6556,7 +6556,7 @@ def audit_aws_guardduty_config_ecr_lifecycle_posture(
     }
 
 
-def fetch_adoptium_openjdk_releases(timeout_s: float = 10.0) -> dict:
+def fetch_adoptium_temurin_releases(timeout_s: float = 10.0) -> dict:
     """Fetch live zero-key Eclipse Adoptium / Temurin OpenJDK release & LTS metadata."""
     import httpx
 
@@ -6600,7 +6600,7 @@ def audit_openjdk_server_fleet_lifecycle(
     min_lts_major: int = 17,
 ) -> dict:
     """Audit server fleet OpenJDK/Temurin runtimes against live Adoptium LTS & release data."""
-    info = release_info if isinstance(release_info, dict) else fetch_adoptium_openjdk_releases()
+    info = release_info if isinstance(release_info, dict) else fetch_adoptium_temurin_releases()
     lts_set = {int(x) for x in (info.get("available_lts_releases") or [])}
     avail_set = {int(x) for x in (info.get("available_releases") or [])}
     tip_ver = int(info.get("tip_version") or 0)

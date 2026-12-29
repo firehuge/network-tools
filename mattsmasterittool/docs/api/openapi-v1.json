@@ -372,6 +372,12 @@
           }
         },
         "type": "oauth2"
+      },
+      "session": {
+        "description": "Signed-in web session",
+        "in": "cookie",
+        "name": "session",
+        "type": "apiKey"
       }
     }
   },
@@ -25077,6 +25083,7 @@
     },
     "/api/v1/compliance/hr-case-sla-hygiene-audit": {
       "get": {
+        "description": "Requires a signed-in session for a member of the HR group who is not previewing another role. API tokens are not accepted.",
         "operationId": "getHrCaseSlaHygieneAudit",
         "parameters": [
           {
@@ -25132,18 +25139,16 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "429": {
             "$ref": "#/components/responses/RateLimited"
           }
         },
         "security": [
           {
-            "oauth2": [
-              "compliance:read"
-            ]
-          },
-          {
-            "bearer": []
+            "session": []
           }
         ],
         "summary": "HR case SLA & joiner/mover/leaver IT-ticket linkage auditor (JSON or Markdown)",
@@ -55974,6 +55979,7 @@
     },
     "/api/v1/compliance/server-hr-activity-audit": {
       "get": {
+        "description": "Requires a signed-in session for a member of the HR group who is not previewing another role. API tokens are not accepted.",
         "operationId": "serverHrActivityAudit",
         "parameters": [
           {
@@ -56029,18 +56035,16 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "429": {
             "$ref": "#/components/responses/RateLimited"
           }
         },
         "security": [
           {
-            "oauth2": [
-              "compliance:read"
-            ]
-          },
-          {
-            "bearer": []
+            "session": []
           }
         ],
         "summary": "Audit HR case activity trails for orphan cases, missing actors, and empty encrypted payloads.",
@@ -56051,6 +56055,7 @@
     },
     "/api/v1/compliance/server-hr-case-open-it-ticket-linkage-audit": {
       "get": {
+        "description": "Requires a signed-in session for a member of the HR group who is not previewing another role. API tokens are not accepted.",
         "operationId": "auditServerHrCaseOpenItTicketLinkage",
         "parameters": [
           {
@@ -56106,18 +56111,16 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "429": {
             "$ref": "#/components/responses/RateLimited"
           }
         },
         "security": [
           {
-            "oauth2": [
-              "compliance:read"
-            ]
-          },
-          {
-            "bearer": []
+            "session": []
           }
         ],
         "summary": "Audit open HR onboarding/offboarding cases for IT ticket linkage and HR owners",
@@ -56128,6 +56131,7 @@
     },
     "/api/v1/compliance/server-hr-notes-audit": {
       "get": {
+        "description": "Requires a signed-in session for a member of the HR group who is not previewing another role. API tokens are not accepted.",
         "operationId": "serverHrNotesAudit",
         "parameters": [
           {
@@ -56183,18 +56187,16 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "429": {
             "$ref": "#/components/responses/RateLimited"
           }
         },
         "security": [
           {
-            "oauth2": [
-              "compliance:read"
-            ]
-          },
-          {
-            "bearer": []
+            "session": []
           }
         ],
         "summary": "Audit HR case notes for orphan cases, non-restricted visibility, and missing custody metadata.",
@@ -193765,6 +193767,74 @@
         ]
       }
     },
+    "/api/v1/kcontracts/nist800107-hash-applications-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist800107_hash_applications_audits records from the caller organization for NIST SP 800-107 Rev. 1 applications using approved hash algorithms posture across digital_signature, hmac_message_authentication, key_derivation, random_number_generation, truncated_message_digest and legacy_sha1_application hash application families: approved hash algorithm (SHA-2 or SHA-3 family) not used by the hash application (NIST-800-107-3), collision resistance strength of the hash algorithm not matched to the security strength of the application (NIST-800-107-4), HMAC or keyed-hash message authentication code not built on an approved hash algorithm (NIST-800-107-5.3), truncated message digest length not sufficient for the required security strength (NIST-800-107-5), hash-only modes (randomized hashing, hash-based key derivation or random bit generation) not restricted to approved hash algorithms (NIST-800-107-5.1), deprecated SHA-1 or weaker hash applications not retired (NIST-800-131A), or open hash-application findings remaining unresolved (NIST-800-53-SC-13) are non-compliant; last quarterly NIST SP 800-107 hash-application review missing or older than 90 days, or a hash application outside the recognized hash application families are at risk (NIST-800-107-3). Each record links to fin_customer_contracts through contract_ref. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_ref, hash_application and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist800107HashApplicationsAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-107 Applications Using Approved Hash Algorithms Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/kcontracts/nist800116-piv-pacs-badge-audits": {
       "get": {
         "description": "Audits k_govcon_nist800116_piv_pacs_badge_audits records from the caller organization for NIST SP 800-116 Rev 1 Guidelines for the Use of PIV Cards in Physical Access Control Systems, FIPS 201-3 Personal Identity Verification, the GSA FICAM program and HSPD-12 PIV physical access control system (PACS) and badge assurance posture across federal_civilian_pacs, defense_scif_pacs, enterprise_campus_pacs, healthcare_facility_pacs and datacenter_colocation_pacs system types: asymmetric PKI CAK challenge-response not enforced instead of legacy Wiegand or CHUID-only reads (NIST SP 800-116 Rev 1), OSDP v2 Secure Channel AES-128 encrypted reader-to-panel bus with zero cleartext Wiegand not in place (NIST SP 800-116 Rev 1), FICAM Federal Bridge PKI CRL/OCSP revocation check within the 18-hour freshness SLA not in place (FICAM), dual or three-factor PIV + PIN + match-on-card biometric not enforced for restricted and SCIF zones (FIPS 201-3), readers, panels or validation servers not certified on the GSA FICAM Approved Products List (FICAM), dedicated isolated PACS VLAN, mutual TLS to the controller and signed audit forwarding to SIEM not in place (NIST SP 800-116 Rev 1), time-boxed visitor badges, escort logging and same-day auto-deactivation not controlled (HSPD-12), or HR termination feed revoking physical badge access within the 2-hour SLA and quarterly recertification not in place (FIPS 201-3) are non-compliant; last quarterly PIV PACS and badge assurance review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-116 Rev 1). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
@@ -195664,6 +195734,74 @@
           }
         ],
         "summary": "NIST SP 800-228 Cloud-Native API Protection & Mesh-Gateway Security Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/kcontracts/nist80038f-key-wrap-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist80038f_key_wrap_audits records from the caller organization for NIST SP 800-38F methods for key wrapping posture across aes_kw, aes_kwp, hsm_key_export, kmip_key_transport, backup_key_archive and legacy_tdea_key_wrap key wrap methods: approved AES key-wrap (KW) or key-wrap-with-padding (KWP) method not used to protect keys (NIST-800-38F-5), key-encryption key strength not matched to the security strength of the wrapped key (NIST-800-38F-5.1), integrity check of the unwrapped key not verified before the key is released (NIST-800-38F-6), key-wrap padding and semiblock length rules not followed for the selected method (NIST-800-38F-5), key-encryption keys not separated from data-encryption keys or reused for other purposes (NIST-800-38F-1), deprecated TDEA or unapproved key-wrap methods not retired (NIST-800-131A), or open key-wrap findings remaining unresolved (NIST-800-57-5) are non-compliant; last quarterly NIST SP 800-38F key-wrap review missing or older than 90 days, or a key wrap method outside the recognized key wrap methods are at risk (NIST-800-38F-5). Each record links to fin_customer_contracts through contract_ref. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_ref, key_wrap_method and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist80038fKeyWrapAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-38F Block Cipher Modes of Operation: Methods for Key Wrapping Auditor",
         "tags": [
           "Contracts"
         ]

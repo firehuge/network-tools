@@ -40,7 +40,7 @@ while [ $# -gt 0 ]; do
     --skip-openscap) SKIP_OSCAP=1 ;;
     --accept-license) ACCEPT=1 ;;
     --hardened) ;;   # accepted so "install.sh --hardened ..." can pass its arguments straight through
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) awk 'NR == 1 { next } /^#/ { print; next } { exit }' "$0"; exit 0 ;;
     *) die "unknown option: $1 (see --help)" ;;
   esac; shift
 done

@@ -1661,13 +1661,13 @@ def api_network_intel_edl(
 
 
 
-_DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
+_DOH_DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
 _DOH_BASE = "https://cloudflare-dns.com/dns-query"
 
 
 def _normalize_domain(domain: str) -> str:
     d = (domain or "").strip().lower().rstrip(".")
-    if not d or len(d) > 253 or not _DOMAIN_RE.match(d):
+    if not d or len(d) > 253 or not _DOH_DOMAIN_RE.match(d):
         raise ValueError(f"Invalid domain name: {domain!r}")
     return d
 

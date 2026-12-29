@@ -81,7 +81,7 @@
 <hr>
 <h4>Client Certificate (mTLS / PIV-CAC) Header Authentication</h4>
 <p>Trusted proxy CIDR status: <span class="pill {{ 'green' if ent_oidc.trusted_proxy_configured else 'grey' }}">{{ 'Configured (' ~ ent_oidc.trusted_proxy_cidr_count ~ ' CIDR)' if ent_oidc.trusted_proxy_configured else 'Not configured (fail-closed)' }}</span></p>
-<p class="muted small">Client certificate headers (<code>X-SSL-Client-Verify</code>, <code>X-SSL-Client-S-DN</code>, <code>X-SSL-Client-SAN-UPN</code>) are ignored unless <code>MMIT_TRUSTED_PROXY_CIDRS</code> is set in the service environment and matches the peer socket address.</p>
+<p class="muted small">Client certificate headers (<code>X-SSL-Client-Verify</code>, <code>X-SSL-Client-S-DN</code>, <code>X-SSL-Client-SAN-UPN</code>) are ignored unless the request carries the proxy key and <code>MMIT_TRUSTED_PROXY_CIDRS</code> is set in the service environment to the reverse proxy's own address.</p>
 <p><label><input type="checkbox" name="ent_mtls_enabled" value="1" {{ 'checked' if ent_oidc.mtls_enabled }}> Enable mTLS / PIV-CAC header authentication</label></p>
 <p><label><input type="checkbox" name="ent_mtls_auto_match_email" value="1" {{ 'checked' if ent_oidc.mtls_auto_match_email }}> Allow SAN UPN / CN fallback matching against active user email or username</label></p>
 <p><button class="btn">Save enterprise auth settings</button></p>

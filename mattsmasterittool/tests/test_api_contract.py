@@ -61,7 +61,19 @@ for p, ops in s["paths"].items():
         if auth:
             assert {"400", "401", "403", "429"} <= set(o["responses"]), (m, p)
             assert any(h in o["responses"].get("200", o["responses"].get("201", {})).get("headers", {}) for h in ("X-RateLimit-Limit",)), (m, p)
-            sc = o["security"][0]["oauth2"]
+            hr_session_paths = {
+                "/api/v1/compliance/hr-case-sla-hygiene-audit",
+                "/api/v1/compliance/server-hr-case-open-it-ticket-linkage-audit",
+                "/api/v1/compliance/server-hr-activity-audit",
+                "/api/v1/compliance/server-hr-notes-audit",
+            }
+            if p in hr_session_paths:
+                assert m == "get" and o["security"] == [{"session": []}], (m, p)
+                scheme = s["components"]["securitySchemes"]["session"]
+                assert scheme["type"] == "apiKey" and scheme["in"] == "cookie" and scheme["name"] == "session"
+                sc = []
+            else:
+                sc = o["security"][0]["oauth2"]
             assert all(x in s["components"]["securitySchemes"]["oauth2"]["flows"]["clientCredentials"]["scopes"] for x in sc), (m, p)
         if m == "get" and auth and "200" in o["responses"] and "application/json" in o["responses"]["200"].get("content", {}) and "properties" in o["responses"]["200"]["content"]["application/json"]["schema"] and "items" in o["responses"]["200"]["content"]["application/json"]["schema"]["properties"] and "{" not in p:
             names = {x["name"] for x in o["parameters"]}
@@ -81,6 +93,9 @@ for (meth, path), m in S.PUBLIC.items():
     if m.get("scope") is None: continue
     ctx = S.public_routes()[(meth, path)]; src = inspect.getsource(ctx.original_route.endpoint)
     assert (f'"{m["scope"]}"' in src), f"{meth} {path}: endpoint source does not mention scope {m['scope']}"
+for p in hr_session_paths:
+    src = inspect.getsource(S.public_routes()[("GET", p)].original_route.endpoint)
+    assert "_audit_user(request)" in src, p
 ok("each documented scope appears in its endpoint's own source (document and enforcement agree)")
 
 # examples

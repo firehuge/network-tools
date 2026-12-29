@@ -204,8 +204,8 @@ def test_e10_executive_persona_and_board_pack():
     assert sm["service_health"]["open_p1_p2"] == 1 and sm["service_health"]["sla_met_pct"] == 100.0, sm["service_health"]
 
     # Budget matches E-11 p2p.budget_rollup()
-    e11_rows = [b for b in p2p.budget_rollup() if b.get("org_id") == org_a]
-    assert sm["budget"]["planned"] == round(sum(float(b["amount"] or 0) for b in e11_rows), 2)
+    e11_rows = [b for b in p2p.budget_rollup() if b["line"]["org_id"] == org_a]
+    assert sm["budget"]["planned"] == round(sum(float(b["budget"] or 0) for b in e11_rows), 2)
     assert sm["budget"]["committed"] == round(sum(float(b["committed"] or 0) for b in e11_rows), 2)
     assert sm["budget"]["actual"] == round(sum(float(b["actual"] or 0) for b in e11_rows), 2)
     assert sm["budget"]["remaining"] == round(sum(float(b["remaining"] or 0) for b in e11_rows), 2)

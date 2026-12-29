@@ -18,6 +18,8 @@ services:
       - no-new-privileges:true
     environment:
       MMIT_ACCEPT_LICENSE: ${MMIT_ACCEPT_LICENSE:-}
+      # This file has no bundled nginx. Set this to the address the app sees your proxy connecting from.
+      MMIT_FORWARDED_ALLOW_IPS: "${MMIT_FORWARDED_ALLOW_IPS:-${MMIT_FORWARDED_TRUSTED_CIDRS:-127.0.0.1}}"
       ITOPS_DB: /var/lib/mmit/itops.db
       MMIT_DATA_DIR: /var/lib/mmit
       MMIT_AUTH_LOG: /var/log/mmit/auth.log

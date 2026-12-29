@@ -703,11 +703,11 @@ def compute_exec_summary(
         from . import p2p as _p2p
         raw_b = _p2p.budget_rollup()
         for b in raw_b:
-            if _org_match(b.get("org_id"), eff_orgs, include_null=(eff_orgs is None)):
+            if _org_match(b["line"].get("org_id"), eff_orgs, include_null=(eff_orgs is None)):
                 budget_rows.append(b)
     except Exception:
         budget_rows = []
-    budget_planned = round(sum(float(b.get("amount") or 0) for b in budget_rows), 2)
+    budget_planned = round(sum(float(b.get("budget") or 0) for b in budget_rows), 2)
     budget_committed = round(sum(float(b.get("committed") or 0) for b in budget_rows), 2)
     budget_actual = round(sum(float(b.get("actual") or 0) for b in budget_rows), 2)
     budget_remaining = round(sum(float(b.get("remaining") or 0) for b in budget_rows), 2)

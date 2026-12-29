@@ -4,6 +4,7 @@ Does not rotate existing passwords, sessions, or Fernet keys. Existing logins ke
 """
 from __future__ import annotations
 import os, re, time, secrets, hashlib, logging
+import contextvars as _upload_context
 from pathlib import Path
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -39,8 +40,8 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
 # (agent key header, push token header, URL token, client secret) and never reads the browser session, so a
 # cross-site request carrying the user's cookie gains nothing. Browser/session routes under /api/* (saved views,
 # pins, workspace, activity, monitoring thresholds/maintenance, audit verify, ...) are NOT exempt and need
-# X-CSRF-Token (base.html patches window.fetch to send it). Requests carrying Authorization: Bearer or the
-# proxy key are also exempt (a browser cannot attach those cross-site without a CORS preflight we never allow).
+# X-CSRF-Token (base.html patches window.fetch to send it). Requests carrying Authorization: Bearer are also
+# exempt (a browser cannot attach that header cross-site without a CORS preflight we never allow).
 # tests/test_api_csrf.py walks every mutating route and fails if an exempt route depends on the session user.
 CSRF_EXEMPT_PREFIXES = (
     "/api/meraki/webhook/",  # Meraki webhook receiver (no session; URL token + sharedSecret checked in constant time)
@@ -64,6 +65,7 @@ CSRF_EXEMPT_EXACT = {
     "/api/v1/containers/checkin",  # X-Agent-Token (container/K8s DaemonSet & Sidecar agent)
     "/health", "/status",       # unauthenticated probes (read-only)
     "/oauth/token",             # OAuth2 client credentials: machine clients, no session/cookies; authenticated by client secret
+    "/sso/saml/acs",            # SAML identity provider POST: signed assertion, bound to a single-use request started by the browser
 }
 
 def ensure_csrf(session: dict) -> str:
@@ -123,7 +125,10 @@ def safe_filename(name: str | None, default: str = "upload") -> str:
 
 async def read_upload_limited(upload, *, max_bytes: int | None = None, allow_ext: set[str] | None = None) -> bytes:
     """Read UploadFile with bounded chunked size cap and optional extension allow-list. Does not change stored secrets."""
+    state = _multipart_files.get()
     cap = max_bytes if max_bytes is not None else MAX_UPLOAD_BYTES
+    if state is not None:
+        cap = min(cap, max(0, state["limit"] - state["total"]))
     raw_name = (getattr(upload, "filename", None) or "")
     name = safe_filename(raw_name, "") if raw_name else ""
     if allow_ext is not None and raw_name:
@@ -142,13 +147,18 @@ async def read_upload_limited(upload, *, max_bytes: int | None = None, allow_ext
             if total > cap:
                 raise HTTPException(413, f"Upload exceeds {cap} bytes")
             chunks.append(part)
-        return b"".join(chunks)
+        raw = b"".join(chunks)
+        if state is not None: state["total"] += len(raw)
+        return raw
     except TypeError:
         # Test stubs whose async read() takes no size argument
         raw = await upload.read()
         if len(raw) > cap:
             raise HTTPException(413, f"Upload exceeds {cap} bytes")
+        if state is not None: state["total"] += len(raw)
         return raw
+
+_multipart_files = _upload_context.ContextVar("mmit_multipart_files", default=None)
 
 async def read_body_limited(request: Request, *, max_bytes: int | None = None) -> bytes:
     """Read raw HTTP request body with a streaming byte cap; raises HTTP 413 before buffering oversized payloads."""
@@ -311,11 +321,33 @@ class SecureCookieMiddleware:
             await send(message)
         await self.app(scope, receive, send2)
 
+def _is_large_upload(path: str) -> bool:
+    return path in (
+        "/settings/backup/upload-restore",
+        "/settings/backup/restore-preview",
+        "/linux-scans/content/import",
+        "/proposals/feed/import",
+    ) or re.fullmatch(
+        r"/(?:netpatch/plans/[0-9]+/fortigate/execute|capture/[0-9]+|tickets/[0-9]+/notes|findings/[0-9]+/evidence)",
+        path,
+    ) is not None
+
+
+MULTIPART_OVERHEAD_BYTES = 1024 * 1024
+PROXY_DEFAULT_BODY_BYTES = 50 * 1024 * 1024
+
+
+def _multipart_limit() -> int:
+    return int(os.environ.get("MMIT_MAX_MULTIPART_BYTES", str(128 * 1024 * 1024)))
+
+
 def _limit_for(path: str, ctype: str) -> int:
     if path in ("/login", "/login/mfa", "/setup/first-admin", "/oauth/token"):
         return 64 * 1024
     if "multipart/form-data" in ctype:
-        return int(os.environ.get("MMIT_MAX_MULTIPART_BYTES", str(128 * 1024 * 1024)))
+        limit = _multipart_limit()
+        # Allow multipart framing; the uploaded files themselves remain subject to their limits.
+        return limit + MULTIPART_OVERHEAD_BYTES if _is_large_upload(path) else limit
     return int(os.environ.get("MMIT_MAX_BODY_BYTES", str(16 * 1024 * 1024)))
 
 class RequestSizeMiddleware:
@@ -339,6 +371,13 @@ class RequestSizeMiddleware:
                 if seen > limit:
                     return {"type": "http.disconnect"}
             return msg
+        if _is_large_upload(scope.get("path", "/")) and "multipart/form-data" in hdr.get(b"content-type", b"").decode("latin-1"):
+            token = _multipart_files.set({"limit": _multipart_limit(), "total": 0})
+            try:
+                await self.app(scope, counted, send)
+            finally:
+                _multipart_files.reset(token)
+            return
         await self.app(scope, counted, send)
 
 
@@ -448,19 +487,33 @@ class CSRFMiddleware:
         if request.method in SAFE_METHODS:
             await self.app(scope, receive, cookie_send)
             return
+        if _is_large_upload(scope.get("path", path)):
+            cl = request.headers.get("content-length", "")
+            large = "transfer-encoding" in request.headers or (cl.isdigit() and int(cl) > PROXY_DEFAULT_BODY_BYTES)
+            if large:
+                from .db import q
+                uid = sess.get("uid")
+                account = q("SELECT * FROM users WHERE id=?", (uid,), one=True) if uid else None
+                if (not account or account.get("active", 1) == 0
+                        or int(account.get("sess_epoch") or 0) != int(sess.get("ep") or 0)):
+                    await JSONResponse({"detail": "Sign in to upload files"}, status_code=401, headers={"Connection": "close"})(scope, receive, cookie_send)
+                    return
         if path in CSRF_EXEMPT_EXACT or any(path.startswith(p) for p in CSRF_EXEMPT_PREFIXES):
             await self.app(scope, receive, cookie_send)
             return
         auth = request.headers.get("authorization", "")
-        if auth.lower().startswith("bearer ") or request.headers.get("x-mmit-proxy-key"):
+        if auth.lower().startswith("bearer "):
             await self.app(scope, receive, cookie_send)
             return
         ctype = request.headers.get("content-type", "")
         token = request.headers.get("x-csrf-token") or request.headers.get("x-csrftoken")
         inner_receive = receive
         if not token and ("application/x-www-form-urlencoded" in ctype or "multipart/form-data" in ctype):
+            cap = MAX_UPLOAD_BYTES + 1024 * 1024
+            if "multipart/form-data" in ctype and sess.get("uid") and _is_large_upload(path):
+                cap = max(cap, _limit_for(path, ctype))
             try:
-                body = await read_body_limited(request, max_bytes=MAX_UPLOAD_BYTES + 1024 * 1024)
+                body = await read_body_limited(request, max_bytes=cap)
             except HTTPException as exc:
                 await JSONResponse({"detail": exc.detail}, status_code=exc.status_code)(scope, receive, cookie_send)
                 return
@@ -481,3 +534,25 @@ class CSRFMiddleware:
             await _reject_csrf(scope, send, tok, request.headers.get("accept", ""))
             return
         await self.app(scope, inner_receive, cookie_send)
+
+# Record the connecting socket before uvicorn applies forwarded headers. Certificate sign-in
+# checks this address so that MMIT_TRUSTED_PROXY_CIDRS refers to the reverse proxy itself.
+def _preserve_original_client():
+    try:
+        from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+    except ImportError:
+        return
+    original_call = ProxyHeadersMiddleware.__call__
+    if getattr(original_call, "_mmit_preserves_client", False):
+        return
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            scope["mmit.original_client"] = scope.get("client")
+        await original_call(self, scope, receive, send)
+
+    __call__._mmit_preserves_client = True
+    ProxyHeadersMiddleware.__call__ = __call__
+
+
+_preserve_original_client()

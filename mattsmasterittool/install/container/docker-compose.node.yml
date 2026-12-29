@@ -23,7 +23,7 @@ services:
       MMIT_CLUSTER_NAME: "prod-docker-node"
       MMIT_INTERVAL_SECONDS: "300"
     volumes:
-      # Read-only container runtime socket (never write/exec)
+      # Read-only container runtime socket (never write/exec). Do not relabel the host runtime socket with :z.
       - /var/run/docker.sock:/var/run/docker.sock:ro
     tmpfs:
       - /tmp:noexec,nosuid,size=16m

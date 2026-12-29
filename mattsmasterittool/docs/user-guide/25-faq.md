@@ -48,7 +48,11 @@ The temporary password is shown only once. A reset signs the account out of all 
 
 Self-service **Forgot password?** on the sign-in page is off by default. A platform admin can turn it on under **Self-service password reset** on the **Users & access** page. It works only for local accounts with an email address. Accounts that sign in with single sign-on, a directory or a smart card reset their password with their own identity provider.
 
-Because one admin resets another, keep a second admin account in case the first one is lost. If you are only locked out after failed sign-ins, wait 15 minutes or ask another admin to click **Clear sign-in lockout**.
+Keep a second admin account, because one admin can reset another. If the only admin password is lost, someone who can run commands on the MMIT server as the account that owns the MMIT database, or as a Windows administrator, can run the local admin reset command. The steps for Linux and Windows are in `docs/ADMIN-RECOVERY.md`.
+
+The command sets a new password that must be changed at the next sign-in, and signs the account out everywhere. It also revokes that account's API clients and tokens, MCP tokens and unused agent enrollment tokens, and turns off the inbound webhooks it created. Integrations that use them will need new ones. MFA stays on unless you choose to clear it, and the reset is recorded in the audit log.
+
+If you are only locked out after failed sign-ins, wait and try again. The first lockout lasts one minute for an account, or five minutes for a network address. Each further lockout lasts longer, up to an hour by default, or another admin can click **Clear sign-in lockout**.
 
 ## How do I add users and set roles?
 

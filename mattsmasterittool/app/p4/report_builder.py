@@ -1801,7 +1801,8 @@ def audit_custom_report_builder() -> dict:
     except Exception:
         reports = []
 
-    sensitive_entities = {"users", "people", "hr_cases", "credentials", "secrets", "pam_checkouts", "audit_log"}
+    from . import hr as _hr_privacy
+    sensitive_entities = {"users", "people", "credentials", "secrets", "pam_checkouts", "audit_log"} | _hr_privacy.SENSITIVE_REPORT_ENTITIES
     broad_vis = {"public", "org", "shared", "all", "everyone"}
 
     sensitive_broad = []

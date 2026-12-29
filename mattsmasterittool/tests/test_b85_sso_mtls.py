@@ -422,7 +422,8 @@ def test_mtls_fail_closed_and_happy_path(monkeypatch):
     assert spoof_aud is not None
 
     # 2b. Trusted proxy, but verify FAILED / NONE -> 401
-    c_tr = TestClient(app, client=("198.51.100.10", 54002))
+    from app.p4 import sso
+    c_tr = TestClient(app, client=("198.51.100.10", 54002), headers={"X-MMIT-Proxy-Key": sso.cac_key()})
     for bad_v in ("FAILED", "NONE", ""):
         rv = c_tr.get(
             "/auth/mtls/login",

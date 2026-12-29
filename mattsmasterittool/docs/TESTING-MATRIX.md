@@ -421,3 +421,21 @@ Read-only live lab verification of the Ed25519-Signed Landmark `38.5.0-beta.1` (
 | 2026-12-28 | 38.5.0-beta.1 | Live read-only network pass: MikroTik CHR | **Live-tested (real device / lab)** | RouterOS `7.24.7 (long-term)`; live SSH OK; uptime `5d 2h 38m`; CPU `2%`; zero config changes. |
 | 2026-12-28 | 38.5.0-beta.1 | Newly deployed `v3780` / `v3800` firewall export routes on the upgraded lab MMIT instance | **Live-tested (real device / lab)** | `/network/cf-doh-dlv/export.md`, `/network/aws-ec2-vpce-dns/export.md` and `/network/cf-doh-l64/export.md` each returned `200 OK` live. |
 | 2026-12-28 | 38.5.0-beta.1 | Offline lab targets deferred: PA-VM FIPS-CC, pfSense, F5 BIG-IP, VyOS | Deferred to next powered-on pass | Powered off or unreachable during the 2026-12-28 pass; deferred to the next powered-on pass. Earlier live lab results for these platforms recorded above remain unchanged. |
+
+
+## 2026-12-29 40.4.0-beta.1
+
+The full private suite of 1,513 test files was run on the combined 40.4 build before the last small fixes (About page supported devices, a few API and guide checks, and FAQ lockout wording). Of those files, 1,333 passed, 177 failed, and 3 contained no tests. After installing the missing AWS simulator used by 54 files, those 54 files passed, which accounts for 8 of the recorded failures. The remaining failures are mostly older tests that expect earlier wording, counts, or fixtures; the intended HR privacy change, which removed four HR checks from the general posture report so later tests still expect 1,700 pillars; incomplete test databases that do not create the API client table, so a refusal is recorded as an error; and older defects left for 40.5. A later targeted run covered the small fixes. It did not rerun the full suite.
+
+| Area | Verification status | Notes |
+|---|---|---|
+| Client certificate sign-in proxy key | Simulated / automated tests | Certificate sign-in and proxy CSRF tests passed after the small fixes. |
+| Container forwarded addresses and SELinux mounts | Live-tested (real device / lab) | Lab - Server tested Podman on Fedora with SELinux enforcing. Docker itself was not tested. |
+| Upload limits | Simulated / automated tests | Container proxy upload limit tests passed. Replacing the web server config on a regular Linux install was not tested. |
+| Windows upgrade | Live-tested (real device / lab) | Lab - Server tested Windows Server 2025, 40.3 to 40.4 upgrade, password sign-in, and admin reset. |
+| HR privacy | Simulated / automated tests | HR privacy tests passed after the small fixes. |
+| About page supported devices | Simulated / automated tests | About, NetBox and Meraki checks passed after the supported-devices fix. |
+| Private load balancer samples | Simulated / automated tests | The private HAProxy checks passed when run with a short temporary path. They are not part of the public tree. |
+| SAML sign-in | Inferred / not live-tested | Untested with a real identity provider and may still fail. |
+| Live cloud accounts | Not tested | Live AWS, Azure and GCP account tests were not run. |
+| Scorecard duplicate functions | Simulated / automated tests | Duplicate-function tests passed after the scorecard fix. |
