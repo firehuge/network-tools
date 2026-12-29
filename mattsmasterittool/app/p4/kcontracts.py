@@ -839,6 +839,8 @@ def migrate():
         ensure_nist800146_cloud_arch_model_audits_table()
         ensure_iso27011_telecom_isms_audits_table()
         ensure_nist800187_lte_cellular_core_audits_table()
+        ensure_nist800132_pbkdf_key_stretch_audits_table()
+        ensure_iso27009_sector_isms_profile_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -132600,5 +132602,973 @@ def api_kcontracts_nist800187_lte_cellular_core_audits(request: Request):
             render_v5070_nist800187_lte_cellular_core_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist800187-lte-cellular-core-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+
+# ---------------- v50.90 GovCon / Enterprise NIST SP 800-132 Password-Based Key Derivation (PBKDF2 / Argon2id) & Key-Stretching Governance Auditor ----------------
+NIST800132_PBKDF_KEY_STRETCH_TABLE = "k_govcon_nist800132_pbkdf_key_stretch_audits"
+
+
+NIST800132_PBKDF_KEY_STRETCH_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800132_pbkdf_key_stretch_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_ref TEXT,
+    program_name TEXT,
+    kdf_family TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    salt_entropy_bits REAL NOT NULL DEFAULT 128,
+    iteration_count REAL NOT NULL DEFAULT 0,
+    prf_approved INTEGER DEFAULT 1,
+    mk_dpk_separated INTEGER DEFAULT 1,
+    legacy_hash_sunset_done INTEGER DEFAULT 1,
+    hsm_pepper_isolated INTEGER DEFAULT 1,
+    open_findings INTEGER NOT NULL DEFAULT 0,
+    last_reviewed_at TEXT,
+    status TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800132_pbkdf_key_stretch_audits_org_key
+    ON k_govcon_nist800132_pbkdf_key_stretch_audits (org_id, audit_key);
+"""
+
+
+NIST800132_PBKDF_KEY_STRETCH_KDF_FAMILIES = (
+    "pbkdf2_hmac_sha512", "argon2id", "pbkdf2_hmac_sha256", "scrypt", "legacy_pbkdf2_sha1",
+)
+
+
+NIST800132_PBKDF_KEY_STRETCH_LEGACY_FAMILIES = ("legacy_pbkdf2_sha1",)
+
+
+# Minimum iteration count (PBKDF2) or memory-hard work factor (Argon2id time cost, scrypt N) per KDF family.
+NIST800132_PBKDF_KEY_STRETCH_MIN_WORK = {
+    "pbkdf2_hmac_sha256": 600000,
+    "pbkdf2_hmac_sha512": 210000,
+    "argon2id": 2,
+    "scrypt": 131072,
+    "legacy_pbkdf2_sha1": 210000,
+}
+
+
+NIST800132_PBKDF_KEY_STRETCH_MIN_SALT_BITS = 128
+
+
+NIST800132_PBKDF_KEY_STRETCH_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800132_PBKDF_KEY_STRETCH_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800132_PBKDF_KEY_STRETCH_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800132_PBKDF_KEY_STRETCH_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800132_PBKDF_KEY_STRETCH_CONTROLS = (
+    ("PKS-R01", "Password-Based Key Derivation Salt Is Random and Carries at Least 128 Bits of Entropy per NIST SP 800-132",
+     "NIST-800-132-S5.1"),
+    ("PKS-R02", "PBKDF2 Iteration Count Meets 600,000 for HMAC-SHA-256 or 210,000 for HMAC-SHA-512, or Argon2id/scrypt Uses an Approved Memory-Hard Work Factor",
+     "NIST-800-132-S5.2"),
+    ("PKS-R03", "PBKDF Pseudorandom Function Is a FIPS-Approved HMAC-SHA-256 or HMAC-SHA-512, or an Approved Memory-Hard KDF (Argon2id or scrypt)",
+     "NIST-800-132-S5.1"),
+    ("PKS-R04", "Master Key Derivation Is Kept Separate From the Data Protection Key per NIST SP 800-132 Section 5.4",
+     "NIST-800-132-S5.4"),
+    ("PKS-R05", "Legacy MD5, SHA-1 and Unsalted Password Hashes Are Fully Sunset With Zero Remaining",
+     "NIST-800-63B-S5.1.1"),
+    ("PKS-R06", "Server-Side Pepper Is Isolated in an HSM or KMS Apart From the Password Hash Store",
+     "NIST-800-132-S6"),
+    ("PKS-R07", "No Open Password-Based Key Derivation and Key-Stretching Findings Remain Unresolved",
+     "NIST-800-53-IA-5"),
+    ("PKS-R08", "KDF Family Is Not a Legacy PBKDF2 With HMAC-SHA-1",
+     "NIST-800-132-S5.1"),
+    ("PKS-R09", "Quarterly NIST SP 800-132 Password-Based Key Derivation and Key-Stretching Governance Review Completed Within 90 Days and KDF Family Checks",
+     "NIST-800-132-S5.2"),
+)
+
+
+NIST800132_PBKDF_KEY_STRETCH_CLAUSE_REFS = [
+    "NIST-800-132-S5.1",
+    "NIST-800-132-S5.2",
+    "NIST-800-132-S5.4",
+    "NIST-800-132-S6",
+    "NIST-800-63B-S5.1.1",
+    "NIST-800-53-IA-5",
+]
+
+
+def ensure_nist800132_pbkdf_key_stretch_audits_table() -> None:
+    """Create k_govcon_nist800132_pbkdf_key_stretch_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800132_PBKDF_KEY_STRETCH_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pks5090_norm(v) -> str:
+    """Normalize spellings (PBKDF2-HMAC-SHA512, At Risk, Legacy-PBKDF2-SHA1) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _pks5090_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _pks5090_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_ref, program_name, kdf_family, "
+        "contract_value_usd, salt_entropy_bits, iteration_count, prf_approved, mk_dpk_separated, "
+        "legacy_hash_sunset_done, hsm_pepper_isolated, open_findings, last_reviewed_at, status, notes, updated_at "
+        "FROM k_govcon_nist800132_pbkdf_key_stretch_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _pks5090_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5090_nist800132_pbkdf_key_stretch_audits(s, org_id, *, status=None, severity=None, contract_ref=None,
+                                                  kdf_family=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-132 password-based key derivation
+    (PBKDF2 / Argon2id) and key-stretching governance posture across PBKDF2-HMAC-SHA512, Argon2id,
+    PBKDF2-HMAC-SHA256, scrypt and Legacy-PBKDF2-SHA1 KDF families for NIST SP 800-132, NIST SP 800-63B
+    and NIST SP 800-53 IA-5 (public framework IDs and clause references only):
+    PKS-R01 password-based key derivation salt is random and carries at least 128 bits of entropy (NIST-800-132-S5.1);
+    PKS-R02 PBKDF2 iteration count meets 600,000 for HMAC-SHA-256 or 210,000 for HMAC-SHA-512, or Argon2id/scrypt uses an approved memory-hard work factor (NIST-800-132-S5.2);
+    PKS-R03 PBKDF pseudorandom function is a FIPS-approved HMAC-SHA-256 or HMAC-SHA-512, or an approved memory-hard KDF (NIST-800-132-S5.1);
+    PKS-R04 master key derivation is kept separate from the data protection key per NIST SP 800-132 Section 5.4 (NIST-800-132-S5.4);
+    PKS-R05 legacy MD5, SHA-1 and unsalted password hashes are fully sunset with zero remaining (NIST-800-63B-S5.1.1);
+    PKS-R06 server-side pepper is isolated in an HSM or KMS apart from the password hash store (NIST-800-132-S6);
+    PKS-R07 no open password-based key derivation and key-stretching findings remain unresolved (NIST-800-53-IA-5);
+    PKS-R08 KDF family is not a legacy PBKDF2 with HMAC-SHA-1 (NIST-800-132-S5.1);
+    PKS-R09 quarterly NIST SP 800-132 password-based key derivation and key-stretching governance review completed within 90 days
+    and KDF family checks.
+
+    Non-compliant: any of PKS-R01 through PKS-R08 fails.
+    At risk: last quarterly NIST SP 800-132 password-based key derivation and key-stretching governance review missing or more than
+    90 days old (review_age_days > 90), or a KDF family outside
+    pbkdf2_hmac_sha512/argon2id/pbkdf2_hmac_sha256/scrypt/legacy_pbkdf2_sha1.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    The stored status column is reported as recorded_status; the scored status is computed from the controls.
+    contract_ref links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_ref, kdf_family and free-text search over audit key, contract ref,
+    program name, KDF family and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    family_filter = _pks5090_norm(kdf_family)
+    if family_filter not in NIST800132_PBKDF_KEY_STRETCH_KDF_FAMILIES:
+        family_filter = ""
+    status_filter = _pks5090_norm(status)
+    if status_filter not in NIST800132_PBKDF_KEY_STRETCH_STATUSES:
+        status_filter = ""
+    severity_filter = _pks5090_norm(severity)
+    if severity_filter not in NIST800132_PBKDF_KEY_STRETCH_SEVERITIES:
+        severity_filter = ""
+    ref_filter = str(contract_ref or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _pks5090_rows(s, org_filter)
+        if rows:
+            links = _pks5090_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        cref = str(r.get("contract_ref") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        family = _pks5090_norm(r.get("kdf_family"))
+        salt_bits = round(max(0.0, _lof_float(r.get("salt_entropy_bits"), 128.0)), 2)
+        if r.get("salt_entropy_bits") is None:
+            salt_bits = float(NIST800132_PBKDF_KEY_STRETCH_MIN_SALT_BITS)
+        iters = round(max(0.0, _lof_float(r.get("iteration_count"))), 2)
+        prf = _pks5090_flag(r.get("prf_approved"), 1)
+        mkdpk = _pks5090_flag(r.get("mk_dpk_separated"), 1)
+        sunset = _pks5090_flag(r.get("legacy_hash_sunset_done"), 1)
+        pepper = _pks5090_flag(r.get("hsm_pepper_isolated"), 1)
+        open_n = max(0, _ci_int(r.get("open_findings"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+        recorded = _pks5090_norm(r.get("status"))
+
+        min_work = NIST800132_PBKDF_KEY_STRETCH_MIN_WORK.get(family)
+        work_low = bool(min_work is not None and iters < min_work)
+
+        review_date = _lof_date(r.get("last_reviewed_at"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800132_PBKDF_KEY_STRETCH_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "salt_entropy_below_128_bits": bool(salt_bits < NIST800132_PBKDF_KEY_STRETCH_MIN_SALT_BITS),
+            "iteration_count_below_minimum": work_low,
+            "prf_not_approved": bool(prf == 0),
+            "mk_dpk_not_separated": bool(mkdpk == 0),
+            "legacy_hash_sunset_not_done": bool(sunset == 0),
+            "hsm_pepper_not_isolated": bool(pepper == 0),
+            "open_findings_present": bool(open_n > 0),
+            "legacy_kdf_family": bool(family in NIST800132_PBKDF_KEY_STRETCH_LEGACY_FAMILIES),
+            "stale_key_stretch_review": review_stale,
+            "invalid_kdf_family": bool(family not in NIST800132_PBKDF_KEY_STRETCH_KDF_FAMILIES),
+        }
+        nc_keys = ("salt_entropy_below_128_bits", "iteration_count_below_minimum", "prf_not_approved",
+                   "mk_dpk_not_separated", "legacy_hash_sunset_not_done", "hsm_pepper_not_isolated",
+                   "open_findings_present", "legacy_kdf_family")
+        ar_keys = ("stale_key_stretch_review", "invalid_kdf_family")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PKS-R01": "fail" if flags["salt_entropy_below_128_bits"] else "pass",
+            "PKS-R02": "fail" if flags["iteration_count_below_minimum"] else "pass",
+            "PKS-R03": "fail" if flags["prf_not_approved"] else "pass",
+            "PKS-R04": "fail" if flags["mk_dpk_not_separated"] else "pass",
+            "PKS-R05": "fail" if flags["legacy_hash_sunset_not_done"] else "pass",
+            "PKS-R06": "fail" if flags["hsm_pepper_not_isolated"] else "pass",
+            "PKS-R07": "fail" if flags["open_findings_present"] else "pass",
+            "PKS-R08": "fail" if flags["legacy_kdf_family"] else "pass",
+            "PKS-R09": ("at_risk" if (flags["stale_key_stretch_review"] or flags["invalid_kdf_family"]) else "pass"),
+        }
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_ref": cref, "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["salt_entropy_below_128_bits"]:
+            add_finding("PKS-R01", "critical", "PKS-R01",
+                        f"{label}: password-based key derivation salt is not random or carries fewer than 128 bits of entropy "
+                        f"(salt entropy {salt_bits} bits; iteration count {iters}) (NIST-800-132-S5.1)",
+                        "NIST-800-132-S5.1",
+                        "Use a random salt of at least 128 bits for every password-based key derivation")
+        if flags["iteration_count_below_minimum"]:
+            add_finding("PKS-R02", "high", "PKS-R02",
+                        f"{label}: iteration count or memory-hard work factor {iters} is below the minimum {min_work} "
+                        f"for KDF family {family or 'unknown'} (NIST-800-132-S5.2)",
+                        "NIST-800-132-S5.2",
+                        "Raise the PBKDF2 iteration count to at least 600,000 (HMAC-SHA-256) or 210,000 (HMAC-SHA-512), "
+                        "or raise the Argon2id/scrypt memory-hard work factor to the approved minimum")
+        if flags["prf_not_approved"]:
+            add_finding("PKS-R03", "critical", "PKS-R03",
+                        f"{label}: PBKDF pseudorandom function is not a FIPS-approved HMAC-SHA-256 or HMAC-SHA-512 "
+                        f"and the KDF is not an approved memory-hard KDF (NIST-800-132-S5.1)",
+                        "NIST-800-132-S5.1",
+                        "Move password-based key derivation to HMAC-SHA-256, HMAC-SHA-512, Argon2id or scrypt")
+        if flags["mk_dpk_not_separated"]:
+            add_finding("PKS-R04", "high", "PKS-R04",
+                        f"{label}: master key derivation is not kept separate from the data protection key "
+                        f"per NIST SP 800-132 Section 5.4 (NIST-800-132-S5.4)",
+                        "NIST-800-132-S5.4",
+                        "Keep master key derivation separate from the data protection key per NIST SP 800-132 Section 5.4")
+        if flags["legacy_hash_sunset_not_done"]:
+            add_finding("PKS-R05", "critical", "PKS-R05",
+                        f"{label}: legacy MD5, SHA-1 or unsalted password hashes remain and the sunset is not complete "
+                        f"(NIST-800-63B-S5.1.1)",
+                        "NIST-800-63B-S5.1.1",
+                        "Sunset every legacy MD5, SHA-1 and unsalted password hash and re-derive with an approved KDF")
+        if flags["hsm_pepper_not_isolated"]:
+            add_finding("PKS-R06", "high", "PKS-R06",
+                        f"{label}: server-side pepper is not isolated in an HSM or KMS apart from the password hash store "
+                        f"(NIST-800-132-S6)",
+                        "NIST-800-132-S6",
+                        "Isolate the server-side pepper in an HSM or KMS apart from the password hash store")
+        if flags["open_findings_present"]:
+            add_finding("PKS-R07", "high", "PKS-R07",
+                        f"{label}: {open_n} open password-based key derivation and key-stretching finding(s) remain unresolved "
+                        f"(NIST-800-53-IA-5)",
+                        "NIST-800-53-IA-5",
+                        "Close every open password-based key derivation and key-stretching finding")
+        if flags["legacy_kdf_family"]:
+            add_finding("PKS-R08", "critical", "PKS-R08",
+                        f"{label}: KDF family {family} is a legacy PBKDF2 with HMAC-SHA-1 (NIST-800-132-S5.1)",
+                        "NIST-800-132-S5.1",
+                        "Replace legacy PBKDF2 with HMAC-SHA-1 by PBKDF2-HMAC-SHA-256, PBKDF2-HMAC-SHA-512 or Argon2id")
+        if flags["stale_key_stretch_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("PKS-R09", "medium", "PKS-R09",
+                        f"{label}: last quarterly NIST SP 800-132 password-based key derivation and key-stretching governance review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-132-S5.2",
+                        "Complete the quarterly NIST SP 800-132 password-based key derivation and key-stretching governance review at least every 90 days")
+        if flags["invalid_kdf_family"]:
+            add_finding("PKS-R09", "medium", "PKS-R09",
+                        f"{label}: KDF family is missing or not a recognized NIST SP 800-132 key derivation family",
+                        "NIST-800-132-S5.2",
+                        "Set the KDF family to PBKDF2-HMAC-SHA512, Argon2id, PBKDF2-HMAC-SHA256, scrypt or Legacy-PBKDF2-SHA1")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and cref:
+            linked_id = links.get(cref.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_ref": cref,
+            "program_name": name,
+            "kdf_family": family,
+            "contract_value_usd": value,
+            "salt_entropy_bits": salt_bits,
+            "iteration_count": iters,
+            "minimum_work_factor": min_work,
+            "prf_approved": prf,
+            "mk_dpk_separated": mkdpk,
+            "legacy_hash_sunset_done": sunset,
+            "hsm_pepper_isolated": pepper,
+            "open_findings": open_n,
+            "last_reviewed_at": r.get("last_reviewed_at"),
+            "review_age_days": review_age,
+            "recorded_status": recorded,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if family_filter:
+        items = [x for x in items if x["kdf_family"] == family_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if ref_filter:
+        items = [x for x in items if x["contract_ref"].upper() == ref_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_ref"], x["program_name"], x["kdf_family"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800132_PBKDF_KEY_STRETCH_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800132_PBKDF_KEY_STRETCH_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_ref": ref_filter or None, "kdf_family": family_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800132_PBKDF_KEY_STRETCH_CLAUSE_REFS),
+    }
+
+
+def render_v5090_nist800132_pbkdf_key_stretch_markdown(report: dict) -> str:
+    """Render the NIST SP 800-132 password-based key derivation and key-stretching governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-132 Password-Based Key Derivation and Key-Stretching Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | Program | KDF family | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_ref')} | {x.get('program_name')} | {x.get('kdf_family')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800132-pbkdf-key-stretch-audits")
+def api_kcontracts_nist800132_pbkdf_key_stretch_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5090_nist800132_pbkdf_key_stretch_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_ref=p.get("contract_ref") or None, kdf_family=p.get("kdf_family") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5090_nist800132_pbkdf_key_stretch_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800132-pbkdf-key-stretch-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v51.00 GovCon / Enterprise ISO/IEC 27009 Sector-Specific ISMS Controls & Domain Profile Governance Auditor ----------------
+ISO27009_SECTOR_ISMS_PROFILE_TABLE = "k_govcon_iso27009_sector_isms_profile_audits"
+
+
+ISO27009_SECTOR_ISMS_PROFILE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27009_sector_isms_profile_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_ref TEXT,
+    program_name TEXT,
+    sector_domain TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    iso27001_base_aligned INTEGER DEFAULT 1,
+    sector_controls_mapped INTEGER DEFAULT 1,
+    soa_tailoring_approved INTEGER DEFAULT 1,
+    conflict_check_passed INTEGER DEFAULT 1,
+    sector_audit_criteria_active INTEGER DEFAULT 1,
+    control_mapping_pct REAL DEFAULT 100,
+    open_findings INTEGER DEFAULT 0,
+    last_reviewed_at TEXT,
+    status TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_iso27009_sector_isms_profile_audits_org_key
+    ON k_govcon_iso27009_sector_isms_profile_audits (org_id, audit_key);
+"""
+
+
+ISO27009_SECTOR_ISMS_PROFILE_SECTOR_DOMAINS = (
+    "defense_industrial", "financial_services", "healthcare_clinical",
+    "energy_utilities", "telecom_carrier", "public_transport",
+)
+
+
+ISO27009_SECTOR_ISMS_PROFILE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+ISO27009_SECTOR_ISMS_PROFILE_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+ISO27009_SECTOR_ISMS_PROFILE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+ISO27009_SECTOR_ISMS_PROFILE_REVIEW_MAX_AGE_DAYS = 90
+
+
+ISO27009_SECTOR_ISMS_PROFILE_MIN_MAPPING_PCT = 100.0
+
+
+ISO27009_SECTOR_ISMS_PROFILE_CONTROLS = (
+    ("SCP-R01", "Sector-Specific ISMS Extension Has Zero Contradiction With the ISO/IEC 27001 Base Clauses",
+     "ISO-27009-4.2"),
+    ("SCP-R02", "Annex A Additions and Refinements Are Formally Mapped to Sector Threats per ISO/IEC 27009",
+     "ISO-27009-5.1"),
+    ("SCP-R03", "Statement of Applicability Sector Tailoring Is Signed Off by the Executive Sponsor",
+     "ISO-27001-6.1.3"),
+    ("SCP-R04", "Conflict Check Confirms Zero Conflicts Between Sector-Specific Requirements and ISO/IEC 27001 Core Clauses",
+     "ISO-27009-4.3"),
+    ("SCP-R05", "Sector-Specific Internal Audit Criteria and Competence Requirements Are Active",
+     "ISO-27009-6.2"),
+    ("SCP-R06", "Every Sector Control Is Mapped and Verified (Control Mapping at 100 Percent)",
+     "ISO-27009-5.2"),
+    ("SCP-R07", "No Open Sector-Specific ISMS Profile Findings Remain Unresolved",
+     "ISO-27001-10.1"),
+    ("SCP-R08", "Quarterly ISO/IEC 27009 Sector-Specific ISMS Profile Review Completed Within 90 Days and Sector Domain Checks",
+     "ISO-27009-4.1"),
+)
+
+
+ISO27009_SECTOR_ISMS_PROFILE_CLAUSE_REFS = [
+    "ISO-27009-4.1",
+    "ISO-27009-4.2",
+    "ISO-27009-4.3",
+    "ISO-27009-5.1",
+    "ISO-27009-5.2",
+    "ISO-27009-6.2",
+    "ISO-27001-6.1.3",
+    "ISO-27001-10.1",
+]
+
+
+def ensure_iso27009_sector_isms_profile_audits_table() -> None:
+    """Create k_govcon_iso27009_sector_isms_profile_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(ISO27009_SECTOR_ISMS_PROFILE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _scp5100_norm(v) -> str:
+    """Normalize spellings (Defense-Industrial, At Risk, Public Transport) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _scp5100_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _scp5100_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_ref, program_name, sector_domain, "
+        "contract_value_usd, iso27001_base_aligned, sector_controls_mapped, soa_tailoring_approved, "
+        "conflict_check_passed, sector_audit_criteria_active, control_mapping_pct, open_findings, "
+        "last_reviewed_at, status, notes, updated_at "
+        "FROM k_govcon_iso27009_sector_isms_profile_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _scp5100_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5100_iso27009_sector_isms_profile_audits(s, org_id, *, status=None, severity=None, contract_ref=None,
+                                                  sector_domain=None, search=None) -> dict:
+    """Audit GovCon and enterprise ISO/IEC 27009 sector-specific ISMS controls and domain profile governance posture
+    across Defense-Industrial, Financial-Services, Healthcare-Clinical, Energy-Utilities, Telecom-Carrier and
+    Public-Transport sector domains for ISO/IEC 27009 sector-specific application of ISO/IEC 27001 and ISO/IEC 27001
+    (public framework IDs and clause references only):
+    SCP-R01 sector-specific ISMS extension has zero contradiction with the ISO/IEC 27001 base clauses (ISO-27009-4.2);
+    SCP-R02 Annex A additions and refinements are formally mapped to sector threats per ISO/IEC 27009 (ISO-27009-5.1);
+    SCP-R03 Statement of Applicability sector tailoring is signed off by the executive sponsor (ISO-27001-6.1.3);
+    SCP-R04 conflict check confirms zero conflicts between sector-specific requirements and ISO/IEC 27001 core clauses (ISO-27009-4.3);
+    SCP-R05 sector-specific internal audit criteria and competence requirements are active (ISO-27009-6.2);
+    SCP-R06 every sector control is mapped and verified, control mapping at 100 percent (ISO-27009-5.2);
+    SCP-R07 no open sector-specific ISMS profile findings remain unresolved (ISO-27001-10.1);
+    SCP-R08 quarterly ISO/IEC 27009 sector-specific ISMS profile review completed within 90 days
+    and sector domain checks.
+
+    Non-compliant: any of SCP-R01 through SCP-R07 fails.
+    At risk: last quarterly ISO/IEC 27009 sector-specific ISMS profile review missing or more than
+    90 days old (review_age_days > 90), or a sector domain outside
+    defense_industrial/financial_services/healthcare_clinical/energy_utilities/telecom_carrier/public_transport.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    The stored status column is reported as recorded_status; the scored status is computed from the controls.
+    contract_ref links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_ref, sector_domain and free-text search over audit key, contract ref,
+    program name, sector domain and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    domain_filter = _scp5100_norm(sector_domain)
+    if domain_filter not in ISO27009_SECTOR_ISMS_PROFILE_SECTOR_DOMAINS:
+        domain_filter = ""
+    status_filter = _scp5100_norm(status)
+    if status_filter not in ISO27009_SECTOR_ISMS_PROFILE_STATUSES:
+        status_filter = ""
+    severity_filter = _scp5100_norm(severity)
+    if severity_filter not in ISO27009_SECTOR_ISMS_PROFILE_SEVERITIES:
+        severity_filter = ""
+    ref_filter = str(contract_ref or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _scp5100_rows(s, org_filter)
+        if rows:
+            links = _scp5100_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        cref = str(r.get("contract_ref") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        domain = _scp5100_norm(r.get("sector_domain"))
+        base = _scp5100_flag(r.get("iso27001_base_aligned"), 1)
+        mapped = _scp5100_flag(r.get("sector_controls_mapped"), 1)
+        soa = _scp5100_flag(r.get("soa_tailoring_approved"), 1)
+        conflict = _scp5100_flag(r.get("conflict_check_passed"), 1)
+        criteria = _scp5100_flag(r.get("sector_audit_criteria_active"), 1)
+        mapping_pct = round(min(100.0, max(0.0, _lof_float(
+            r.get("control_mapping_pct"), ISO27009_SECTOR_ISMS_PROFILE_MIN_MAPPING_PCT))), 2)
+        if r.get("control_mapping_pct") is None:
+            mapping_pct = ISO27009_SECTOR_ISMS_PROFILE_MIN_MAPPING_PCT
+        open_n = max(0, _ci_int(r.get("open_findings"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+        recorded = _scp5100_norm(r.get("status"))
+
+        review_date = _lof_date(r.get("last_reviewed_at"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > ISO27009_SECTOR_ISMS_PROFILE_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "iso27001_base_not_aligned": bool(base == 0),
+            "sector_controls_not_mapped": bool(mapped == 0),
+            "soa_tailoring_not_approved": bool(soa == 0),
+            "conflict_check_not_passed": bool(conflict == 0),
+            "sector_audit_criteria_not_active": bool(criteria == 0),
+            "control_mapping_incomplete": bool(mapping_pct < ISO27009_SECTOR_ISMS_PROFILE_MIN_MAPPING_PCT),
+            "open_findings_present": bool(open_n > 0),
+            "stale_sector_profile_review": review_stale,
+            "invalid_sector_domain": bool(domain not in ISO27009_SECTOR_ISMS_PROFILE_SECTOR_DOMAINS),
+        }
+        nc_keys = ("iso27001_base_not_aligned", "sector_controls_not_mapped", "soa_tailoring_not_approved",
+                   "conflict_check_not_passed", "sector_audit_criteria_not_active", "control_mapping_incomplete",
+                   "open_findings_present")
+        ar_keys = ("stale_sector_profile_review", "invalid_sector_domain")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SCP-R01": "fail" if flags["iso27001_base_not_aligned"] else "pass",
+            "SCP-R02": "fail" if flags["sector_controls_not_mapped"] else "pass",
+            "SCP-R03": "fail" if flags["soa_tailoring_not_approved"] else "pass",
+            "SCP-R04": "fail" if flags["conflict_check_not_passed"] else "pass",
+            "SCP-R05": "fail" if flags["sector_audit_criteria_not_active"] else "pass",
+            "SCP-R06": "fail" if flags["control_mapping_incomplete"] else "pass",
+            "SCP-R07": "fail" if flags["open_findings_present"] else "pass",
+            "SCP-R08": ("at_risk" if (flags["stale_sector_profile_review"] or flags["invalid_sector_domain"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_ref": cref, "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["iso27001_base_not_aligned"]:
+            add_finding("SCP-R01", "critical", "SCP-R01",
+                        f"{label}: sector-specific ISMS extension contradicts the ISO/IEC 27001 base clauses "
+                        f"(control mapping {mapping_pct} percent; open findings {open_n}) (ISO-27009-4.2)",
+                        "ISO-27009-4.2",
+                        "Align the sector-specific ISMS extension with the ISO/IEC 27001 base clauses with zero contradiction")
+        if flags["sector_controls_not_mapped"]:
+            add_finding("SCP-R02", "high", "SCP-R02",
+                        f"{label}: Annex A additions and refinements are not formally mapped to sector threats "
+                        f"per ISO/IEC 27009 (ISO-27009-5.1)",
+                        "ISO-27009-5.1",
+                        "Formally map every Annex A addition and refinement to the sector threats per ISO/IEC 27009")
+        if flags["soa_tailoring_not_approved"]:
+            add_finding("SCP-R03", "critical", "SCP-R03",
+                        f"{label}: Statement of Applicability sector tailoring is not signed off by the executive sponsor "
+                        f"(ISO-27001-6.1.3)",
+                        "ISO-27001-6.1.3",
+                        "Obtain executive sponsor sign-off on the Statement of Applicability sector tailoring")
+        if flags["conflict_check_not_passed"]:
+            add_finding("SCP-R04", "high", "SCP-R04",
+                        f"{label}: conflict check does not confirm zero conflicts between sector-specific requirements "
+                        f"and ISO/IEC 27001 core clauses (ISO-27009-4.3)",
+                        "ISO-27009-4.3",
+                        "Resolve every conflict between sector-specific requirements and ISO/IEC 27001 core clauses and re-run the conflict check")
+        if flags["sector_audit_criteria_not_active"]:
+            add_finding("SCP-R05", "high", "SCP-R05",
+                        f"{label}: sector-specific internal audit criteria and competence requirements are not active "
+                        f"(ISO-27009-6.2)",
+                        "ISO-27009-6.2",
+                        "Activate sector-specific internal audit criteria and competence requirements")
+        if flags["control_mapping_incomplete"]:
+            add_finding("SCP-R06", "high", "SCP-R06",
+                        f"{label}: control mapping is {mapping_pct} percent, below 100 percent of sector controls "
+                        f"mapped and verified (ISO-27009-5.2)",
+                        "ISO-27009-5.2",
+                        "Map and verify every sector control so control mapping reaches 100 percent")
+        if flags["open_findings_present"]:
+            add_finding("SCP-R07", "high", "SCP-R07",
+                        f"{label}: {open_n} open sector-specific ISMS profile findings remain unresolved "
+                        f"(ISO-27001-10.1)",
+                        "ISO-27001-10.1",
+                        "Close every open sector-specific ISMS profile finding")
+        if flags["stale_sector_profile_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("SCP-R08", "medium", "SCP-R08",
+                        f"{label}: last quarterly ISO/IEC 27009 sector-specific ISMS profile review "
+                        f"{detail} (limit 90 days)",
+                        "ISO-27009-4.1",
+                        "Complete the quarterly ISO/IEC 27009 sector-specific ISMS profile review at least every 90 days")
+        if flags["invalid_sector_domain"]:
+            add_finding("SCP-R08", "medium", "SCP-R08",
+                        f"{label}: sector domain is missing or not a recognized ISO/IEC 27009 sector domain",
+                        "ISO-27009-4.1",
+                        "Set the sector domain to defense_industrial, financial_services, healthcare_clinical, "
+                        "energy_utilities, telecom_carrier or public_transport")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and cref:
+            linked_id = links.get(cref.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_ref": cref,
+            "program_name": name,
+            "sector_domain": domain,
+            "contract_value_usd": value,
+            "iso27001_base_aligned": base,
+            "sector_controls_mapped": mapped,
+            "soa_tailoring_approved": soa,
+            "conflict_check_passed": conflict,
+            "sector_audit_criteria_active": criteria,
+            "control_mapping_pct": mapping_pct,
+            "open_findings": open_n,
+            "last_reviewed_at": r.get("last_reviewed_at"),
+            "review_age_days": review_age,
+            "recorded_status": recorded,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if domain_filter:
+        items = [x for x in items if x["sector_domain"] == domain_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if ref_filter:
+        items = [x for x in items if x["contract_ref"].upper() == ref_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_ref"], x["program_name"], x["sector_domain"], x["notes"])).lower()]
+    items.sort(key=lambda x: (ISO27009_SECTOR_ISMS_PROFILE_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in ISO27009_SECTOR_ISMS_PROFILE_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_ref": ref_filter or None, "sector_domain": domain_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(ISO27009_SECTOR_ISMS_PROFILE_CLAUSE_REFS),
+    }
+
+
+def render_v5100_iso27009_sector_isms_profile_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27009 sector-specific ISMS controls and domain profile governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27009 Sector-Specific ISMS Controls & Domain Profile Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | Program | Sector domain | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_ref')} | {x.get('program_name')} | {x.get('sector_domain')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/iso27009-sector-isms-profile-audits")
+def api_kcontracts_iso27009_sector_isms_profile_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5100_iso27009_sector_isms_profile_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_ref=p.get("contract_ref") or None, sector_domain=p.get("sector_domain") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5100_iso27009_sector_isms_profile_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso27009-sector-isms-profile-audits.md"'},
         )
     return JSONResponse(report)

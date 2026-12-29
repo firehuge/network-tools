@@ -8670,3 +8670,277 @@ def audit_aws_s3accountblock_ecspublicip_rdsclustersnap_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_zookeeper_release_lifecycle(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key ZooKeeper release lifecycle JSON."""
+    import httpx
+
+    url = "https://endoflife.date/api/zookeeper.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("zookeeper_lifecycle_response_too_large")
+    raw = resp.json()
+    if not isinstance(raw, list):
+        raise ValueError("zookeeper_lifecycle_unexpected_payload")
+
+    by_cycle: dict[str, dict] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        cycle = str(item.get("cycle") or "").strip()
+        if not cycle:
+            continue
+        eol_val = item.get("eol")
+        eol_str = "" if isinstance(eol_val, bool) else str(eol_val or "")
+        lts_val = item.get("lts")
+        # endoflife.date reports lts as a bool, or as the date LTS status began/ended.
+        lts = bool(lts_val) if isinstance(lts_val, (bool, str)) else False
+        by_cycle[cycle] = {
+            "cycle": cycle,
+            "eol": eol_str,
+            "eol_flag": bool(eol_val) if isinstance(eol_val, bool) else False,
+            "latest": str(item.get("latest") or ""),
+            "lts": lts,
+        }
+
+    return {
+        "schema": "mmit.server.zookeeper_release_lifecycle.v1",
+        "source_url": url,
+        "cycle_count": len(by_cycle),
+        "by_cycle": by_cycle,
+    }
+
+
+def audit_zookeeper_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_cycle: dict | None = None,
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit ZooKeeper coordination server fleet against live release lifecycle data (EOL, patch drift, non-LTS)."""
+    import re as _re
+
+    cycles = by_cycle if isinstance(by_cycle, dict) else fetch_zookeeper_release_lifecycle()["by_cycle"]
+    today = str(as_of_date or "2026-12-28")
+    findings: list[dict] = []
+    # Only flag non-LTS when the feed has at least one LTS branch.
+    feed_has_lts = any(bool(c.get("lts")) for c in cycles.values() if isinstance(c, dict))
+
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        if _re.match(r"^v\d", ver):
+            ver = ver[1:]
+        m = _re.fullmatch(r"(\d+)\.(\d+)(?:\.(\d+))?(?:[-.]?(?:alpha|beta|rc)[A-Za-z0-9.]*)?", ver, _re.IGNORECASE)
+        cycle = f"{m.group(1)}.{m.group(2)}" if m else ""
+        info = cycles.get(cycle) if cycle else None
+        if not info:
+            findings.append({"severity": "critical", "type": "zookeeper_eol_or_unknown_cycle",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+            continue
+        eol_str = str(info.get("eol") or "")
+        if bool(info.get("eol_flag")) or (bool(eol_str) and eol_str < today):
+            findings.append({"severity": "critical", "type": "zookeeper_eol_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle, "eol_date": eol_str})
+            continue
+        if feed_has_lts and not bool(info.get("lts")):
+            findings.append({"severity": "low", "type": "zookeeper_non_lts_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+        latest = str(info.get("latest") or "")
+        if latest:
+            def _numeric(value: str) -> tuple[int, ...]:
+                prefix = _re.match(r"\d+(?:\.\d+)*", value)
+                nums = [int(x) for x in prefix.group(0).split(".")[:3]] if prefix else []
+                return tuple(nums + [0] * (3 - len(nums)))
+
+            v_nums = _numeric(ver)
+            l_nums = _numeric(latest)
+            if v_nums < l_nums or (v_nums == l_nums and _re.search(r"[A-Za-z]", ver) and not _re.search(r"[A-Za-z]", latest)):
+                findings.append({"severity": "high", "type": "zookeeper_patch_drift",
+                                 "host": host, "installed_version": ver, "latest_version": latest})
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.zookeeper_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_s3accesspoints_vpcendpointservices_ecrregistry_posture(
+    *,
+    s3control_client: object,
+    ec2_client: object,
+    ecr_client: object,
+    account_id: str,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS public S3 access point policies, VPC endpoint services open to any principal, and ECR registry policy.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    Verified in the Moto sandbox only.
+    """
+    import json as _json
+
+    account = str(account_id or "").strip()
+    if not account:
+        raise ValueError("aws_account_id_required")
+    findings: list[dict] = []
+
+    def _pages(call, items_key: str, **base):
+        kwargs = dict(base)
+        seen: set[str] = set()
+        while True:
+            page = call(**kwargs) or {}
+            yield from page.get(items_key) or []
+            token = page.get("NextToken")
+            if not token:
+                break
+            if token in seen:
+                raise RuntimeError("aws_pagination_repeated_token")
+            seen.add(token)
+            kwargs = {**base, "NextToken": token}
+
+    def _optional(call, missing_code: str, **kwargs) -> dict:
+        try:
+            return call(**kwargs) or {}
+        except Exception as exc:
+            response = getattr(exc, "response", None)
+            error = response.get("Error") if isinstance(response, dict) else None
+            if not isinstance(error, dict) or error.get("Code") != missing_code:
+                raise
+            return {}
+
+    def _is_public(policy) -> bool:
+        if isinstance(policy, str):
+            policy = _json.loads(policy)
+        if not isinstance(policy, dict):
+            raise ValueError("aws_resource_policy_unexpected_payload")
+        statements = policy.get("Statement") or []
+        if isinstance(statements, dict):
+            statements = [statements]
+        if not isinstance(statements, list):
+            raise ValueError("aws_resource_policy_unexpected_payload")
+        for stmt in statements:
+            if not isinstance(stmt, dict) or stmt.get("Effect") != "Allow":
+                continue
+            principal = stmt.get("Principal")
+            principals = principal.get("AWS") if isinstance(principal, dict) else principal
+            if isinstance(principals, str):
+                principals = [principals]
+            wildcard = isinstance(principals, list) and "*" in principals
+            if not wildcard and "NotPrincipal" not in stmt:
+                continue
+            conditions = stmt.get("Condition") or {}
+            restricted = False
+            if isinstance(conditions, dict):
+                for operator, values in conditions.items():
+                    op = str(operator)
+                    if op not in ("StringEquals", "StringLike", "ArnEquals", "ArnLike", "IpAddress"):
+                        continue
+                    if not isinstance(values, dict):
+                        continue
+                    for cond_key, cond_val in values.items():
+                        ck = str(cond_key).lower()
+                        allowed = (
+                            (op == "IpAddress" and ck in ("aws:sourceip", "aws:vpcsourceip"))
+                            or (op != "IpAddress" and ck in (
+                                "aws:principalaccount", "aws:principalarn", "aws:principalorgid",
+                                "aws:principalorgpaths", "aws:sourceaccount", "aws:sourcearn",
+                                "aws:sourceorgid", "aws:sourceorgpaths", "aws:sourcevpc",
+                                "aws:sourcevpce", "aws:userid", "aws:principalservicename",
+                                "s3:dataaccesspointaccount",
+                            ))
+                        )
+                        vals = cond_val if isinstance(cond_val, list) else [cond_val]
+                        if allowed and vals and all(
+                            isinstance(v, str) and v.strip()
+                            and v.strip() not in ("0.0.0.0/0", "::/0")
+                            and "*" not in v and "?" not in v
+                            for v in vals
+                        ):
+                            restricted = True
+            if not restricted:
+                return True
+        return False
+
+    access_points_checked = 0
+    for access_point in _pages(s3control_client.list_access_points, "AccessPointList", AccountId=account):
+        name = str(access_point.get("Name") or "")
+        access_points_checked += 1
+        result = _optional(s3control_client.get_access_point_policy, "NoSuchAccessPointPolicy",
+                           AccountId=account, Name=name)
+        policy = result.get("Policy")
+        if policy and _is_public(policy):
+            detail = s3control_client.get_access_point(AccountId=account, Name=name) or {}
+            block = detail.get("PublicAccessBlockConfiguration") or {}
+            # RestrictPublicBuckets limits an existing public policy to same-account access.
+            contained = block.get("RestrictPublicBuckets") is True
+            findings.append({
+                "severity": "low" if contained else "high",
+                "type": "aws_s3_access_point_public_policy",
+                "region": region,
+                "resource_id": str(access_point.get("AccessPointArn") or name),
+                "bucket": str(access_point.get("Bucket") or ""),
+                "public_access_restricted": contained,
+            })
+
+    endpoint_services_checked = 0
+    for service in _pages(ec2_client.describe_vpc_endpoint_service_configurations, "ServiceConfigurations"):
+        if str(service.get("ServiceState") or "").lower() in ("deleting", "deleted"):
+            continue
+        service_id = str(service.get("ServiceId") or "")
+        endpoint_services_checked += 1
+        open_to_all = False
+        for allowed in _pages(ec2_client.describe_vpc_endpoint_service_permissions, "AllowedPrincipals",
+                              ServiceId=service_id):
+            principal = str(allowed.get("Principal") or "").strip() if isinstance(allowed, dict) else str(allowed)
+            if principal == "*" or principal.endswith(":iam::*:root") or principal.endswith(":iam::*:user/*"):
+                open_to_all = True
+        if open_to_all:
+            acceptance_required = service.get("AcceptanceRequired") is True
+            findings.append({
+                "severity": "medium" if acceptance_required else "high",
+                "type": "aws_vpc_endpoint_service_open_to_any_principal",
+                "region": region,
+                "resource_id": service_id,
+                "acceptance_required": acceptance_required,
+            })
+
+    registry = _optional(ecr_client.get_registry_policy, "RegistryPolicyNotFoundException")
+    registry_policy = registry.get("policyText")
+    if registry_policy and _is_public(registry_policy):
+        findings.append({
+            "severity": "high",
+            "type": "aws_ecr_registry_policy_public",
+            "region": region,
+            "resource_id": str(registry.get("registryId") or account),
+        })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_s3accesspoints_vpcendpointservices_ecrregistry_posture.v1",
+        "region": region,
+        "environment_tier": "sandbox",
+        "access_points_checked": access_points_checked,
+        "endpoint_services_checked": endpoint_services_checked,
+        "registries_checked": 1,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

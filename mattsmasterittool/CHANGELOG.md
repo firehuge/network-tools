@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [40.0.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon password-based key derivation auditor:**
+  - Added the NIST SP 800-132 password-based key derivation and key-stretching governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon sector-specific ISMS profile auditor:**
+  - Added the ISO/IEC 27009 sector-specific ISMS controls and domain profile governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server ZooKeeper lifecycle and AWS public S3 access points, VPC endpoint services and ECR registry policies posture auditing:**
+  - Added live, keyless ZooKeeper release lifecycle auditing, with coordination fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS public S3 access points, VPC endpoint services, and ECR registry policies posture auditor.
+- **Firewall auditors:**
+  - Added FWV280A-FWV280D: live Cloudflare DNS-over-HTTPS NIMLOC record checks, and AWS App Mesh egress, Cloud Map public namespaces, and SSM document sharing sandbox firewall auditors.
+
 ## [39.9.0-beta.1] - 2026-12-28
 
 ### Highlights
