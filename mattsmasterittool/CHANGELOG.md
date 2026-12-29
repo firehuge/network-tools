@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [40.1.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon cryptographic key generation auditor:**
+  - Added the NIST SP 800-133 cryptographic key generation and seed-entropy assurance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v91:**
+  - Added Enterprise Certification Pack v91, rolling up the NIST SP 800-132 password-based key derivation, ISO/IEC 27009 sector-specific ISMS profile, and NIST SP 800-133 cryptographic key generation programs.
+- **Server BIND 9 lifecycle and AWS public S3 Vectors policies, public DSQL policies and VPC Lattice IAM authentication posture auditing:**
+  - Added live, keyless BIND 9 release lifecycle auditing, with DNS fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS public S3 Vectors policies, public DSQL policies, and VPC Lattice IAM authentication posture auditor.
+- **Firewall auditors:**
+  - Added FWV281A-FWV281D: live Cloudflare DNS-over-HTTPS ATMA record checks, and AWS CloudFront origin protocol, Backup vault KMS, and DataSync verification sandbox firewall auditors.
+
 ## [40.0.0-beta.1] - 2026-12-28
 
 ### Highlights

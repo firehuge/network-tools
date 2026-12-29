@@ -841,6 +841,7 @@ def migrate():
         ensure_nist800187_lte_cellular_core_audits_table()
         ensure_nist800132_pbkdf_key_stretch_audits_table()
         ensure_iso27009_sector_isms_profile_audits_table()
+        ensure_nist800133_crypto_keygen_seed_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -133570,5 +133571,501 @@ def api_kcontracts_iso27009_sector_isms_profile_audits(request: Request):
             render_v5100_iso27009_sector_isms_profile_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-iso27009-sector-isms-profile-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v51.10 GovCon / Enterprise NIST SP 800-133 Cryptographic Key Generation & Seed-Entropy Assurance Auditor ----------------
+NIST800133_CRYPTO_KEYGEN_SEED_TABLE = "k_govcon_nist800133_crypto_keygen_seed_audits"
+
+
+NIST800133_CRYPTO_KEYGEN_SEED_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800133_crypto_keygen_seed_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_ref TEXT,
+    program_name TEXT,
+    keygen_method TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    approved_drbg_used INTEGER DEFAULT 1,
+    seed_entropy_bits REAL NOT NULL DEFAULT 256,
+    sp80090b_noise_verified INTEGER DEFAULT 1,
+    key_split_zeroized INTEGER DEFAULT 1,
+    fips_module_boundary INTEGER DEFAULT 1,
+    key_usage_bound INTEGER DEFAULT 1,
+    open_findings INTEGER NOT NULL DEFAULT 0,
+    last_reviewed_at TEXT,
+    status TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800133_crypto_keygen_seed_audits_org_key
+    ON k_govcon_nist800133_crypto_keygen_seed_audits (org_id, audit_key);
+"""
+
+
+NIST800133_CRYPTO_KEYGEN_SEED_KEYGEN_METHODS = (
+    "hsm_drbg_ctr_aes256", "fips140_3_trng_seed", "asymmetric_ecdsa_p384",
+    "symmetric_hkdf_sha384", "software_unseeded_prng",
+)
+
+
+NIST800133_CRYPTO_KEYGEN_SEED_UNAPPROVED_METHODS = ("software_unseeded_prng",)
+
+
+NIST800133_CRYPTO_KEYGEN_SEED_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800133_CRYPTO_KEYGEN_SEED_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800133_CRYPTO_KEYGEN_SEED_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800133_CRYPTO_KEYGEN_SEED_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800133_CRYPTO_KEYGEN_SEED_MIN_ENTROPY_BITS = 128.0
+
+
+NIST800133_CRYPTO_KEYGEN_SEED_TOP_TIER_ENTROPY_BITS = 256.0
+
+
+NIST800133_CRYPTO_KEYGEN_SEED_CONTROLS = (
+    ("CKS-R01", "Cryptographic Keys Are Created With an Approved NIST SP 800-90A DRBG Inside the FIPS 140-3 Boundary",
+     "NIST-800-133-S5.1"),
+    ("CKS-R02", "DRBG Seed Entropy Meets the 128-Bit Minimum and the 256-Bit Top-Tier Strength per NIST SP 800-133",
+     "NIST-800-133-S5.2"),
+    ("CKS-R03", "Entropy Source Health Tests and Min-Entropy Are Verified per NIST SP 800-90B",
+     "NIST-800-90B-S4"),
+    ("CKS-R04", "Intermediate Key Material and Split-Knowledge Shares Are Zeroized Immediately After Use",
+     "NIST-800-133-S6.1"),
+    ("CKS-R05", "Key Creation Executes Strictly Inside a Validated FIPS 140-3 Cryptographic Module",
+     "FIPS-140-3"),
+    ("CKS-R06", "Single-Purpose Key Usage Is Strictly Enforced and a Signing Key Is Never Reused for Encryption",
+     "NIST-800-57-P1-S5.2"),
+    ("CKS-R07", "No Open Cryptographic Key Creation and Seed-Entropy Findings Remain Unresolved and No Software Unseeded PRNG Is Used",
+     "NIST-800-133-S4"),
+    ("CKS-R08", "Quarterly NIST SP 800-133 Cryptographic Key Creation and Seed-Entropy Review Completed Within 90 Days and Keygen Method Checks",
+     "NIST-800-133-S4.1"),
+)
+
+
+NIST800133_CRYPTO_KEYGEN_SEED_CLAUSE_REFS = [
+    "NIST-800-133-S4",
+    "NIST-800-133-S4.1",
+    "NIST-800-133-S5.1",
+    "NIST-800-133-S5.2",
+    "NIST-800-133-S6.1",
+    "NIST-800-90B-S4",
+    "FIPS-140-3",
+    "NIST-800-57-P1-S5.2",
+]
+
+
+def ensure_nist800133_crypto_keygen_seed_audits_table() -> None:
+    """Create k_govcon_nist800133_crypto_keygen_seed_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800133_CRYPTO_KEYGEN_SEED_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cks5110_norm(v) -> str:
+    """Normalize spellings (HSM-DRBG-CTR-AES256, At Risk, FIPS140-3-TRNG-Seed) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _cks5110_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _cks5110_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_ref, program_name, keygen_method, "
+        "contract_value_usd, approved_drbg_used, seed_entropy_bits, sp80090b_noise_verified, "
+        "key_split_zeroized, fips_module_boundary, key_usage_bound, open_findings, "
+        "last_reviewed_at, status, notes, updated_at "
+        "FROM k_govcon_nist800133_crypto_keygen_seed_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _cks5110_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5110_nist800133_crypto_keygen_seed_audits(s, org_id, *, status=None, severity=None, contract_ref=None,
+                                                     keygen_method=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-133 Rev. 2 cryptographic key creation and seed-entropy assurance posture
+    across HSM-DRBG-CTR-AES256, FIPS140-3-TRNG-Seed, Asymmetric-ECDSA-P384, Symmetric-HKDF-SHA384 and
+    Software-Unseeded-PRNG keygen methods (public framework IDs and clause references only):
+    CKS-R01 cryptographic keys are created with an approved NIST SP 800-90A DRBG inside the FIPS 140-3 boundary (NIST-800-133-S5.1);
+    CKS-R02 DRBG seed entropy meets the 128-bit minimum (NIST-800-133-S5.2);
+    CKS-R03 entropy source health tests and min-entropy are verified per NIST SP 800-90B (NIST-800-90B-S4);
+    CKS-R04 intermediate key material and split-knowledge shares are zeroized immediately after use (NIST-800-133-S6.1);
+    CKS-R05 key creation executes strictly inside a validated FIPS 140-3 cryptographic module (FIPS-140-3);
+    CKS-R06 single-purpose key usage is strictly enforced and a signing key is never reused for encryption (NIST-800-57-P1-S5.2);
+    CKS-R07 no open cryptographic key creation and seed-entropy findings remain unresolved and no software unseeded PRNG is used (NIST-800-133-S4);
+    CKS-R08 quarterly NIST SP 800-133 cryptographic key creation and seed-entropy review completed within 90 days
+    and keygen method checks, plus the 256-bit top-tier seed entropy strength.
+
+    Non-compliant: any of CKS-R01 through CKS-R07 fails (seed entropy below the 128-bit minimum).
+    At risk: last quarterly NIST SP 800-133 cryptographic key creation and seed-entropy review missing or more than
+    90 days old (review_age_days > 90), a keygen method outside
+    hsm_drbg_ctr_aes256/fips140_3_trng_seed/asymmetric_ecdsa_p384/symmetric_hkdf_sha384/software_unseeded_prng,
+    or seed entropy at or above 128 bits but below the 256-bit top-tier strength.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    The stored status column is reported as recorded_status; the scored status is computed from the controls.
+    contract_ref links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_ref, keygen_method and free-text search over audit key, contract ref,
+    program name, keygen method and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    method_filter = _cks5110_norm(keygen_method)
+    if method_filter not in NIST800133_CRYPTO_KEYGEN_SEED_KEYGEN_METHODS:
+        method_filter = ""
+    status_filter = _cks5110_norm(status)
+    if status_filter not in NIST800133_CRYPTO_KEYGEN_SEED_STATUSES:
+        status_filter = ""
+    severity_filter = _cks5110_norm(severity)
+    if severity_filter not in NIST800133_CRYPTO_KEYGEN_SEED_SEVERITIES:
+        severity_filter = ""
+    ref_filter = str(contract_ref or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _cks5110_rows(s, org_filter)
+        if rows:
+            links = _cks5110_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        cref = str(r.get("contract_ref") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        method = _cks5110_norm(r.get("keygen_method"))
+        drbg = _cks5110_flag(r.get("approved_drbg_used"), 1)
+        entropy = round(max(0.0, _lof_float(
+            r.get("seed_entropy_bits"), NIST800133_CRYPTO_KEYGEN_SEED_TOP_TIER_ENTROPY_BITS)), 2)
+        if r.get("seed_entropy_bits") is None:
+            entropy = NIST800133_CRYPTO_KEYGEN_SEED_TOP_TIER_ENTROPY_BITS
+        noise = _cks5110_flag(r.get("sp80090b_noise_verified"), 1)
+        zeroized = _cks5110_flag(r.get("key_split_zeroized"), 1)
+        boundary = _cks5110_flag(r.get("fips_module_boundary"), 1)
+        usage = _cks5110_flag(r.get("key_usage_bound"), 1)
+        open_n = max(0, _ci_int(r.get("open_findings"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+        recorded = _cks5110_norm(r.get("status"))
+
+        review_date = _lof_date(r.get("last_reviewed_at"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800133_CRYPTO_KEYGEN_SEED_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "approved_drbg_not_used": bool(drbg == 0),
+            "seed_entropy_below_minimum": bool(entropy < NIST800133_CRYPTO_KEYGEN_SEED_MIN_ENTROPY_BITS),
+            "sp80090b_noise_not_verified": bool(noise == 0),
+            "key_split_not_zeroized": bool(zeroized == 0),
+            "fips_module_boundary_missing": bool(boundary == 0),
+            "key_usage_not_bound": bool(usage == 0),
+            "open_findings_present": bool(open_n > 0),
+            "unapproved_keygen_method": bool(method in NIST800133_CRYPTO_KEYGEN_SEED_UNAPPROVED_METHODS),
+            "seed_entropy_below_top_tier": bool(
+                NIST800133_CRYPTO_KEYGEN_SEED_MIN_ENTROPY_BITS <= entropy
+                < NIST800133_CRYPTO_KEYGEN_SEED_TOP_TIER_ENTROPY_BITS),
+            "stale_keygen_review": review_stale,
+            "invalid_keygen_method": bool(method not in NIST800133_CRYPTO_KEYGEN_SEED_KEYGEN_METHODS),
+        }
+        nc_keys = ("approved_drbg_not_used", "seed_entropy_below_minimum", "sp80090b_noise_not_verified",
+                   "key_split_not_zeroized", "fips_module_boundary_missing", "key_usage_not_bound",
+                   "open_findings_present", "unapproved_keygen_method")
+        ar_keys = ("stale_keygen_review", "invalid_keygen_method", "seed_entropy_below_top_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CKS-R01": "fail" if flags["approved_drbg_not_used"] else "pass",
+            "CKS-R02": ("fail" if flags["seed_entropy_below_minimum"]
+                        else ("at_risk" if flags["seed_entropy_below_top_tier"] else "pass")),
+            "CKS-R03": "fail" if flags["sp80090b_noise_not_verified"] else "pass",
+            "CKS-R04": "fail" if flags["key_split_not_zeroized"] else "pass",
+            "CKS-R05": "fail" if flags["fips_module_boundary_missing"] else "pass",
+            "CKS-R06": "fail" if flags["key_usage_not_bound"] else "pass",
+            "CKS-R07": "fail" if (flags["open_findings_present"] or flags["unapproved_keygen_method"]) else "pass",
+            "CKS-R08": ("at_risk" if (flags["stale_keygen_review"] or flags["invalid_keygen_method"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_ref": cref, "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["approved_drbg_not_used"]:
+            add_finding("CKS-R01", "critical", "CKS-R01",
+                        f"{label}: cryptographic keys are not created with an approved NIST SP 800-90A DRBG inside "
+                        f"the FIPS 140-3 boundary (seed entropy {entropy} bits; open findings {open_n}) (NIST-800-133-S5.1)",
+                        "NIST-800-133-S5.1",
+                        "Create cryptographic keys with an approved NIST SP 800-90A DRBG inside the FIPS 140-3 boundary")
+        if flags["seed_entropy_below_minimum"]:
+            add_finding("CKS-R02", "high", "CKS-R02",
+                        f"{label}: DRBG seed entropy is {entropy} bits, below the 128-bit minimum "
+                        f"(NIST-800-133-S5.2)",
+                        "NIST-800-133-S5.2",
+                        "Seed the DRBG with at least 128 bits of entropy, and 256 bits for top-tier keys")
+        elif flags["seed_entropy_below_top_tier"]:
+            add_finding("CKS-R02", "medium", "CKS-R02",
+                        f"{label}: DRBG seed entropy is {entropy} bits, at or above the 128-bit minimum but below "
+                        f"the 256-bit top-tier strength (NIST-800-133-S5.2)",
+                        "NIST-800-133-S5.2",
+                        "Raise DRBG seed entropy to at least 256 bits for top-tier keys")
+        if flags["sp80090b_noise_not_verified"]:
+            add_finding("CKS-R03", "high", "CKS-R03",
+                        f"{label}: entropy source health tests and min-entropy are not verified per NIST SP 800-90B "
+                        f"(NIST-800-90B-S4)",
+                        "NIST-800-90B-S4",
+                        "Verify entropy source health tests and min-entropy per NIST SP 800-90B")
+        if flags["key_split_not_zeroized"]:
+            add_finding("CKS-R04", "high", "CKS-R04",
+                        f"{label}: intermediate key material and split-knowledge shares are not zeroized immediately "
+                        f"after use (NIST-800-133-S6.1)",
+                        "NIST-800-133-S6.1",
+                        "Zeroize intermediate key material and split-knowledge shares immediately after use")
+        if flags["fips_module_boundary_missing"]:
+            add_finding("CKS-R05", "critical", "CKS-R05",
+                        f"{label}: key creation does not execute strictly inside a validated FIPS 140-3 cryptographic "
+                        f"module (FIPS-140-3)",
+                        "FIPS-140-3",
+                        "Move key creation strictly inside a validated FIPS 140-3 cryptographic module")
+        if flags["key_usage_not_bound"]:
+            add_finding("CKS-R06", "high", "CKS-R06",
+                        f"{label}: single-purpose key usage is not strictly enforced, so a signing key may be reused "
+                        f"for encryption (NIST-800-57-P1-S5.2)",
+                        "NIST-800-57-P1-S5.2",
+                        "Bind every key to a single purpose and never reuse a signing key for encryption")
+        if flags["open_findings_present"]:
+            add_finding("CKS-R07", "high", "CKS-R07",
+                        f"{label}: {open_n} open cryptographic key creation and seed-entropy findings remain unresolved "
+                        f"(NIST-800-133-S4)",
+                        "NIST-800-133-S4",
+                        "Close every open cryptographic key creation and seed-entropy finding")
+        if flags["unapproved_keygen_method"]:
+            add_finding("CKS-R07", "high", "CKS-R07",
+                        f"{label}: keygen method is a software unseeded PRNG, which is not an approved key creation method "
+                        f"(NIST-800-133-S4)",
+                        "NIST-800-133-S4",
+                        "Replace the software unseeded PRNG with an approved DRBG or TRNG seed method")
+        if flags["stale_keygen_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("CKS-R08", "medium", "CKS-R08",
+                        f"{label}: last quarterly NIST SP 800-133 cryptographic key creation and seed-entropy review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-133-S4.1",
+                        "Complete the quarterly NIST SP 800-133 cryptographic key creation and seed-entropy review at least every 90 days")
+        if flags["invalid_keygen_method"]:
+            add_finding("CKS-R08", "medium", "CKS-R08",
+                        f"{label}: keygen method is missing or not a recognized NIST SP 800-133 keygen method",
+                        "NIST-800-133-S4.1",
+                        "Set the keygen method to hsm_drbg_ctr_aes256, fips140_3_trng_seed, asymmetric_ecdsa_p384, "
+                        "symmetric_hkdf_sha384 or software_unseeded_prng")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and cref:
+            linked_id = links.get(cref.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_ref": cref,
+            "program_name": name,
+            "keygen_method": method,
+            "contract_value_usd": value,
+            "approved_drbg_used": drbg,
+            "seed_entropy_bits": entropy,
+            "sp80090b_noise_verified": noise,
+            "key_split_zeroized": zeroized,
+            "fips_module_boundary": boundary,
+            "key_usage_bound": usage,
+            "open_findings": open_n,
+            "last_reviewed_at": r.get("last_reviewed_at"),
+            "review_age_days": review_age,
+            "recorded_status": recorded,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if method_filter:
+        items = [x for x in items if x["keygen_method"] == method_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if ref_filter:
+        items = [x for x in items if x["contract_ref"].upper() == ref_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_ref"], x["program_name"], x["keygen_method"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800133_CRYPTO_KEYGEN_SEED_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800133_CRYPTO_KEYGEN_SEED_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_ref": ref_filter or None, "keygen_method": method_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800133_CRYPTO_KEYGEN_SEED_CLAUSE_REFS),
+    }
+
+
+def render_v5110_nist800133_crypto_keygen_seed_markdown(report: dict) -> str:
+    """Render the NIST SP 800-133 cryptographic key creation and seed-entropy assurance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-133 Cryptographic Key Creation & Seed-Entropy Assurance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | Program | Keygen method | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_ref')} | {x.get('program_name')} | {x.get('keygen_method')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800133-crypto-keygen-seed-audits")
+def api_kcontracts_nist800133_crypto_keygen_seed_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5110_nist800133_crypto_keygen_seed_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_ref=p.get("contract_ref") or None, keygen_method=p.get("keygen_method") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5110_nist800133_crypto_keygen_seed_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800133-crypto-keygen-seed-audits.md"'},
         )
     return JSONResponse(report)

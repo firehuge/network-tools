@@ -12979,3 +12979,265 @@ def audit_aws_lambdalayers_rdsproxies_redshiftlogs_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_bind9_release_lifecycle(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key BIND 9 release lifecycle JSON."""
+    import httpx
+
+    url = "https://endoflife.date/api/bind-9.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("bind9_lifecycle_response_too_large")
+    raw = resp.json()
+    if not isinstance(raw, list):
+        raise ValueError("bind9_lifecycle_unexpected_payload")
+
+    by_cycle: dict[str, dict] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        cycle = str(item.get("cycle") or "").strip()
+        if not cycle:
+            continue
+        eol_val = item.get("eol")
+        eol_str = "" if isinstance(eol_val, bool) else str(eol_val or "")
+        lts_val = item.get("lts")
+        # endoflife.date reports lts as a bool, or as the date LTS status began/ended.
+        lts = bool(lts_val) if isinstance(lts_val, (bool, str)) else False
+        by_cycle[cycle] = {
+            "cycle": cycle,
+            "eol": eol_str,
+            "eol_flag": bool(eol_val) if isinstance(eol_val, bool) else False,
+            "latest": str(item.get("latest") or ""),
+            "lts": lts,
+        }
+
+    return {
+        "schema": "mmit.server.bind9_release_lifecycle.v1",
+        "source_url": url,
+        "cycle_count": len(by_cycle),
+        "by_cycle": by_cycle,
+    }
+
+
+def audit_bind9_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_cycle: dict | None = None,
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit BIND 9 DNS server fleet against live release lifecycle data (EOL, patch drift, non-LTS)."""
+    import re as _re
+
+    cycles = by_cycle if isinstance(by_cycle, dict) else fetch_bind9_release_lifecycle()["by_cycle"]
+    today = str(as_of_date or "2026-12-28")
+    findings: list[dict] = []
+    # Only flag non-LTS when the feed has at least one LTS branch.
+    feed_has_lts = any(bool(c.get("lts")) for c in cycles.values() if isinstance(c, dict))
+
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        if _re.match(r"^v\d", ver):
+            ver = ver[1:]
+        m = _re.fullmatch(r"(\d+)\.(\d+)(?:\.(\d+))?(?:[-.]?(?:alpha|beta|rc)[A-Za-z0-9.]*|-[PS][0-9]+)?", ver, _re.IGNORECASE)
+        cycle = f"{m.group(1)}.{m.group(2)}" if m else ""
+        info = cycles.get(cycle) if cycle else None
+        if not info:
+            findings.append({"severity": "critical", "type": "bind9_eol_or_unknown_cycle",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+            continue
+        eol_str = str(info.get("eol") or "")
+        if bool(info.get("eol_flag")) or (bool(eol_str) and eol_str < today):
+            findings.append({"severity": "critical", "type": "bind9_eol_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle, "eol_date": eol_str})
+            continue
+        if feed_has_lts and not bool(info.get("lts")):
+            findings.append({"severity": "low", "type": "bind9_non_lts_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+        latest = str(info.get("latest") or "")
+        if latest:
+            def _numeric(value: str) -> tuple[int, ...]:
+                prefix = _re.match(r"\d+(?:\.\d+)*", value)
+                nums = [int(x) for x in prefix.group(0).split(".")[:3]] if prefix else []
+                return tuple(nums + [0] * (3 - len(nums)))
+
+            v_nums = _numeric(ver)
+            l_nums = _numeric(latest)
+            if v_nums < l_nums or (v_nums == l_nums and _re.search(r"(?:alpha|beta|rc)", ver, _re.IGNORECASE) and not _re.search(r"(?:alpha|beta|rc)", latest, _re.IGNORECASE)):
+                findings.append({"severity": "high", "type": "bind9_patch_drift",
+                                 "host": host, "installed_version": ver, "latest_version": latest})
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.bind9_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_s3vectors_dsql_vpclattice_posture(
+    *,
+    s3vectors_client: object,
+    dsql_client: object,
+    vpclattice_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS public S3 Vectors bucket policies, public Aurora DSQL cluster policies, and VPC Lattice services without IAM authentication.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    Verified in the Moto sandbox only.
+    """
+    import json as _json
+
+    findings: list[dict] = []
+
+    def _pages(call, items_key: str, **base):
+        kwargs = dict(base)
+        seen: set[str] = set()
+        while True:
+            page = call(**kwargs) or {}
+            yield from page.get(items_key) or []
+            token = page.get("nextToken")
+            if not token:
+                break
+            if token in seen:
+                raise RuntimeError("aws_pagination_repeated_token")
+            seen.add(token)
+            kwargs = {**base, "nextToken": token}
+
+    def _optional(call, missing_code: str, **kwargs) -> dict:
+        try:
+            return call(**kwargs) or {}
+        except Exception as exc:
+            response = getattr(exc, "response", None)
+            error = response.get("Error") if isinstance(response, dict) else None
+            if not isinstance(error, dict) or error.get("Code") != missing_code:
+                raise
+            return {}
+
+    def _is_public(policy) -> bool:
+        if isinstance(policy, str):
+            policy = _json.loads(policy)
+        if not isinstance(policy, dict):
+            raise ValueError("aws_resource_policy_unexpected_payload")
+        statements = policy.get("Statement") or []
+        if isinstance(statements, dict):
+            statements = [statements]
+        if not isinstance(statements, list):
+            raise ValueError("aws_resource_policy_unexpected_payload")
+        for stmt in statements:
+            if not isinstance(stmt, dict) or stmt.get("Effect") != "Allow":
+                continue
+            principal = stmt.get("Principal")
+            principals = principal.get("AWS") if isinstance(principal, dict) else principal
+            if isinstance(principals, str):
+                principals = [principals]
+            wildcard = isinstance(principals, list) and "*" in principals
+            if not wildcard and "NotPrincipal" not in stmt:
+                continue
+            conditions = stmt.get("Condition") or {}
+            restricted = False
+            if isinstance(conditions, dict):
+                for operator, values in conditions.items():
+                    op = str(operator)
+                    if op not in ("StringEquals", "StringLike", "ArnEquals", "ArnLike", "IpAddress"):
+                        continue
+                    if not isinstance(values, dict):
+                        continue
+                    for cond_key, cond_val in values.items():
+                        ck = str(cond_key).lower()
+                        allowed = (
+                            (op == "IpAddress" and ck in ("aws:sourceip", "aws:vpcsourceip"))
+                            or (op != "IpAddress" and ck in (
+                                "aws:principalaccount", "aws:principalarn", "aws:principalorgid",
+                                "aws:principalorgpaths", "aws:sourceaccount", "aws:sourcearn",
+                                "aws:sourceorgid", "aws:sourceorgpaths", "aws:sourcevpc",
+                                "aws:sourcevpce", "aws:userid", "aws:principalservicename",
+                            ))
+                        )
+                        vals = cond_val if isinstance(cond_val, list) else [cond_val]
+                        if allowed and vals and all(
+                            isinstance(v, str) and v.strip()
+                            and v.strip() not in ("0.0.0.0/0", "::/0")
+                            and "*" not in v and "?" not in v
+                            for v in vals
+                        ):
+                            restricted = True
+            if not restricted:
+                return True
+        return False
+
+    vector_buckets_checked = 0
+    for bucket in _pages(s3vectors_client.list_vector_buckets, "vectorBuckets"):
+        name = str(bucket.get("vectorBucketName") or "")
+        vector_buckets_checked += 1
+        result = _optional(s3vectors_client.get_vector_bucket_policy, "NotFoundException", vectorBucketName=name)
+        policy = result.get("policy")
+        if policy and _is_public(policy):
+            findings.append({
+                "severity": "high",
+                "type": "aws_s3_vectors_bucket_public_policy",
+                "region": region,
+                "resource_id": str(bucket.get("vectorBucketArn") or name),
+            })
+
+    dsql_clusters_checked = 0
+    for cluster in _pages(dsql_client.list_clusters, "clusters"):
+        cluster_id = str(cluster.get("identifier") or "")
+        dsql_clusters_checked += 1
+        result = _optional(dsql_client.get_cluster_policy, "ResourceNotFoundException", identifier=cluster_id)
+        policy = result.get("policy")
+        if policy and _is_public(policy):
+            findings.append({
+                "severity": "high",
+                "type": "aws_dsql_cluster_public_policy",
+                "region": region,
+                "resource_id": str(cluster.get("arn") or cluster_id),
+            })
+
+    lattice_services_checked = 0
+    for service in _pages(vpclattice_client.list_services, "items"):
+        if str(service.get("status") or "").upper() in ("DELETE_IN_PROGRESS", "DELETED"):
+            continue
+        service_id = str(service.get("id") or service.get("arn") or "")
+        lattice_services_checked += 1
+        # The list response omits the authentication type; read the service itself.
+        detail = vpclattice_client.get_service(serviceIdentifier=service_id) or {}
+        auth_type = str(detail.get("authType") or "NONE")
+        if auth_type != "AWS_IAM":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_vpc_lattice_service_iam_auth_disabled",
+                "region": region,
+                "resource_id": str(service.get("arn") or service_id),
+                "auth_type": auth_type,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_s3vectors_dsql_vpclattice_posture.v1",
+        "region": region,
+        "environment_tier": "sandbox",
+        "vector_buckets_checked": vector_buckets_checked,
+        "dsql_clusters_checked": dsql_clusters_checked,
+        "lattice_services_checked": lattice_services_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
