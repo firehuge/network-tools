@@ -842,6 +842,8 @@ def migrate():
         ensure_nist800132_pbkdf_key_stretch_audits_table()
         ensure_iso27009_sector_isms_profile_audits_table()
         ensure_nist800133_crypto_keygen_seed_audits_table()
+        ensure_nist800135_protocol_kdf_audits_table()
+        ensure_iso27010_interorg_sharing_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -134067,5 +134069,951 @@ def api_kcontracts_nist800133_crypto_keygen_seed_audits(request: Request):
             render_v5110_nist800133_crypto_keygen_seed_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist800133-crypto-keygen-seed-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v51.30 GovCon / Enterprise NIST SP 800-135 Protocol-Specific Key Derivation (TLS / IKEv2 / SSH / SNMPv3 KDF) Governance Auditor ----------------
+NIST800135_PROTOCOL_KDF_TABLE = "k_govcon_nist800135_protocol_kdf_audits"
+
+
+NIST800135_PROTOCOL_KDF_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800135_protocol_kdf_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_ref TEXT,
+    program_name TEXT,
+    protocol_family TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    approved_prf_hash INTEGER DEFAULT 1,
+    tls_ems_enforced INTEGER DEFAULT 1,
+    ikev2_pfs_rekey_active INTEGER DEFAULT 1,
+    ssh_kdf_sha2_only INTEGER DEFAULT 1,
+    snmpv3_usm_sha2_only INTEGER DEFAULT 1,
+    key_separation_verified INTEGER DEFAULT 1,
+    open_findings INTEGER NOT NULL DEFAULT 0,
+    last_reviewed_at TEXT,
+    status TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800135_protocol_kdf_audits_org_key
+    ON k_govcon_nist800135_protocol_kdf_audits (org_id, audit_key);
+"""
+
+
+NIST800135_PROTOCOL_KDF_FAMILIES = (
+    "tls_1.3_hkdf_sha384", "ikev2_prf_hmac_sha256", "ssh_kdf_sha512", "snmpv3_usm_sha256",
+    "tls_1.2_prf_sha256", "legacy_tls_1.0_md5_sha1",
+)
+
+
+NIST800135_PROTOCOL_KDF_LEGACY_FAMILIES = ("legacy_tls_1.0_md5_sha1",)
+
+
+NIST800135_PROTOCOL_KDF_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800135_PROTOCOL_KDF_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800135_PROTOCOL_KDF_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800135_PROTOCOL_KDF_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800135_PROTOCOL_KDF_CONTROLS = (
+    ("PKD-R01", "Protocol Key Derivation Uses a FIPS-Approved SHA-256, SHA-384 or SHA-512 PRF or Hash With Zero MD5 or SHA-1",
+     "NIST-800-135-S1"),
+    ("PKD-R02", "TLS Enforces RFC 7627 Extended Master Secret or TLS 1.3 Handshake Transcript Binding",
+     "RFC-7627"),
+    ("PKD-R03", "IKEv2 Enforces Diffie-Hellman Perfect Forward Secrecy and the SKEYSEED Rekey Schedule",
+     "NIST-800-135-S4.1"),
+    ("PKD-R04", "SSH Session Key Derivation Is Restricted to SHA-256 or SHA-512 Key Exchange",
+     "NIST-800-135-S5.2"),
+    ("PKD-R05", "SNMPv3 USM Key Localization Is Restricted to SHA-256 and AES-128 or Stronger With Zero MD5 or DES",
+     "RFC-7860"),
+    ("PKD-R06", "Distinct Encryption, MAC and IV Keys Are Derived per Direction With Zero Cross-Protocol Reuse",
+     "NIST-800-108-S5"),
+    ("PKD-R07", "No Open Protocol-Specific Key Derivation Findings Remain Unresolved",
+     "NIST-800-53-SC-12"),
+    ("PKD-R08", "Protocol Family Is Not a Legacy TLS 1.0 MD5 and SHA-1 PRF",
+     "NIST-800-52-S3.1"),
+    ("PKD-R09", "Quarterly NIST SP 800-135 Protocol-Specific Key Derivation Governance Review Completed Within 90 Days and Protocol Family Checks",
+     "NIST-800-135-S1"),
+)
+
+
+NIST800135_PROTOCOL_KDF_CLAUSE_REFS = [
+    "NIST-800-135-S1",
+    "NIST-800-135-S4.1",
+    "NIST-800-135-S5.2",
+    "RFC-7627",
+    "RFC-7860",
+    "NIST-800-108-S5",
+    "NIST-800-53-SC-12",
+    "NIST-800-52-S3.1",
+]
+
+
+def ensure_nist800135_protocol_kdf_audits_table() -> None:
+    """Create k_govcon_nist800135_protocol_kdf_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800135_PROTOCOL_KDF_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pkd5130_norm(v) -> str:
+    """Normalize spellings (TLS-1.3-HKDF-SHA384, At Risk, Legacy-TLS-1.0-MD5-SHA1) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _pkd5130_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _pkd5130_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_ref, program_name, protocol_family, "
+        "contract_value_usd, approved_prf_hash, tls_ems_enforced, ikev2_pfs_rekey_active, ssh_kdf_sha2_only, "
+        "snmpv3_usm_sha2_only, key_separation_verified, open_findings, last_reviewed_at, status, notes, updated_at "
+        "FROM k_govcon_nist800135_protocol_kdf_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _pkd5130_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5130_nist800135_protocol_kdf_audits(s, org_id, *, status=None, severity=None, contract_ref=None,
+                                               protocol_family=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-135 Rev. 1 protocol-specific key derivation
+    (TLS / IKEv2 / SSH / SNMPv3 KDF) governance posture across TLS-1.3-HKDF-SHA384, IKEv2-PRF-HMAC-SHA256,
+    SSH-KDF-SHA512, SNMPv3-USM-SHA256, TLS-1.2-PRF-SHA256 and Legacy-TLS-1.0-MD5-SHA1 protocol families,
+    including SRTP and TPM key derivation contexts, for NIST SP 800-135, RFC 7627, RFC 7860 and NIST SP 800-108
+    (public framework IDs and clause references only):
+    PKD-R01 protocol key derivation uses a FIPS-approved SHA-256, SHA-384 or SHA-512 PRF or hash with zero MD5 or SHA-1 (NIST-800-135-S1);
+    PKD-R02 TLS enforces RFC 7627 Extended Master Secret or TLS 1.3 handshake transcript binding (RFC-7627);
+    PKD-R03 IKEv2 enforces Diffie-Hellman Perfect Forward Secrecy and the SKEYSEED rekey schedule (NIST-800-135-S4.1);
+    PKD-R04 SSH session key derivation is restricted to SHA-256 or SHA-512 key exchange (NIST-800-135-S5.2);
+    PKD-R05 SNMPv3 USM key localization is restricted to SHA-256 and AES-128 or stronger with zero MD5 or DES (RFC-7860);
+    PKD-R06 distinct encryption, MAC and IV keys are derived per direction with zero cross-protocol reuse (NIST-800-108-S5);
+    PKD-R07 no open protocol-specific key derivation findings remain unresolved (NIST-800-53-SC-12);
+    PKD-R08 protocol family is not a legacy TLS 1.0 MD5 and SHA-1 PRF (NIST-800-52-S3.1);
+    PKD-R09 quarterly NIST SP 800-135 protocol-specific key derivation governance review completed within 90 days
+    and protocol family checks.
+
+    Non-compliant: any of PKD-R01 through PKD-R08 fails.
+    At risk: last quarterly NIST SP 800-135 protocol-specific key derivation governance review missing or more than
+    90 days old (review_age_days > 90), or a protocol family outside
+    tls_1.3_hkdf_sha384/ikev2_prf_hmac_sha256/ssh_kdf_sha512/snmpv3_usm_sha256/tls_1.2_prf_sha256/legacy_tls_1.0_md5_sha1.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    The stored status column is reported as recorded_status; the scored status is computed from the controls.
+    contract_ref links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_ref, protocol_family and free-text search over audit key, contract ref,
+    program name, protocol family and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    family_filter = _pkd5130_norm(protocol_family)
+    if family_filter not in NIST800135_PROTOCOL_KDF_FAMILIES:
+        family_filter = ""
+    status_filter = _pkd5130_norm(status)
+    if status_filter not in NIST800135_PROTOCOL_KDF_STATUSES:
+        status_filter = ""
+    severity_filter = _pkd5130_norm(severity)
+    if severity_filter not in NIST800135_PROTOCOL_KDF_SEVERITIES:
+        severity_filter = ""
+    ref_filter = str(contract_ref or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _pkd5130_rows(s, org_filter)
+        if rows:
+            links = _pkd5130_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        cref = str(r.get("contract_ref") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        family = _pkd5130_norm(r.get("protocol_family"))
+        prf = _pkd5130_flag(r.get("approved_prf_hash"), 1)
+        ems = _pkd5130_flag(r.get("tls_ems_enforced"), 1)
+        pfs = _pkd5130_flag(r.get("ikev2_pfs_rekey_active"), 1)
+        ssh = _pkd5130_flag(r.get("ssh_kdf_sha2_only"), 1)
+        snmp = _pkd5130_flag(r.get("snmpv3_usm_sha2_only"), 1)
+        sep = _pkd5130_flag(r.get("key_separation_verified"), 1)
+        open_n = max(0, _ci_int(r.get("open_findings"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+        recorded = _pkd5130_norm(r.get("status"))
+
+        review_date = _lof_date(r.get("last_reviewed_at"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800135_PROTOCOL_KDF_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "prf_hash_not_approved": bool(prf == 0),
+            "tls_ems_not_enforced": bool(ems == 0),
+            "ikev2_pfs_rekey_not_active": bool(pfs == 0),
+            "ssh_kdf_not_sha2_only": bool(ssh == 0),
+            "snmpv3_usm_not_sha2_only": bool(snmp == 0),
+            "key_separation_not_verified": bool(sep == 0),
+            "open_findings_present": bool(open_n > 0),
+            "legacy_protocol_family": bool(family in NIST800135_PROTOCOL_KDF_LEGACY_FAMILIES),
+            "stale_protocol_kdf_review": review_stale,
+            "invalid_protocol_family": bool(family not in NIST800135_PROTOCOL_KDF_FAMILIES),
+        }
+        nc_keys = ("prf_hash_not_approved", "tls_ems_not_enforced", "ikev2_pfs_rekey_not_active",
+                   "ssh_kdf_not_sha2_only", "snmpv3_usm_not_sha2_only", "key_separation_not_verified",
+                   "open_findings_present", "legacy_protocol_family")
+        ar_keys = ("stale_protocol_kdf_review", "invalid_protocol_family")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PKD-R01": "fail" if flags["prf_hash_not_approved"] else "pass",
+            "PKD-R02": "fail" if flags["tls_ems_not_enforced"] else "pass",
+            "PKD-R03": "fail" if flags["ikev2_pfs_rekey_not_active"] else "pass",
+            "PKD-R04": "fail" if flags["ssh_kdf_not_sha2_only"] else "pass",
+            "PKD-R05": "fail" if flags["snmpv3_usm_not_sha2_only"] else "pass",
+            "PKD-R06": "fail" if flags["key_separation_not_verified"] else "pass",
+            "PKD-R07": "fail" if flags["open_findings_present"] else "pass",
+            "PKD-R08": "fail" if flags["legacy_protocol_family"] else "pass",
+            "PKD-R09": ("at_risk" if (flags["stale_protocol_kdf_review"] or flags["invalid_protocol_family"]) else "pass"),
+        }
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_ref": cref, "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["prf_hash_not_approved"]:
+            add_finding("PKD-R01", "critical", "PKD-R01",
+                        f"{label}: protocol key derivation PRF or hash is not a FIPS-approved SHA-256, SHA-384 or SHA-512 "
+                        f"(MD5 or SHA-1 in use) for protocol family {family or 'unknown'} (NIST-800-135-S1)",
+                        "NIST-800-135-S1",
+                        "Move protocol key derivation to a FIPS-approved SHA-256, SHA-384 or SHA-512 PRF or hash and retire MD5 and SHA-1")
+        if flags["tls_ems_not_enforced"]:
+            add_finding("PKD-R02", "high", "PKD-R02",
+                        f"{label}: TLS does not enforce RFC 7627 Extended Master Secret or TLS 1.3 handshake transcript binding "
+                        f"(RFC-7627)",
+                        "RFC-7627",
+                        "Enforce RFC 7627 Extended Master Secret for TLS 1.2 and TLS 1.3 handshake transcript binding")
+        if flags["ikev2_pfs_rekey_not_active"]:
+            add_finding("PKD-R03", "high", "PKD-R03",
+                        f"{label}: IKEv2 Diffie-Hellman Perfect Forward Secrecy or the SKEYSEED rekey schedule is not enforced "
+                        f"(NIST-800-135-S4.1)",
+                        "NIST-800-135-S4.1",
+                        "Enforce IKEv2 Diffie-Hellman Perfect Forward Secrecy and the SKEYSEED rekey schedule")
+        if flags["ssh_kdf_not_sha2_only"]:
+            add_finding("PKD-R04", "high", "PKD-R04",
+                        f"{label}: SSH session key derivation is not restricted to SHA-256 or SHA-512 key exchange "
+                        f"(NIST-800-135-S5.2)",
+                        "NIST-800-135-S5.2",
+                        "Restrict SSH session key derivation to SHA-256 or SHA-512 key exchange")
+        if flags["snmpv3_usm_not_sha2_only"]:
+            add_finding("PKD-R05", "high", "PKD-R05",
+                        f"{label}: SNMPv3 USM key localization is not restricted to SHA-256 and AES-128 or stronger, "
+                        f"or MD5 or DES remains (RFC-7860)",
+                        "RFC-7860",
+                        "Restrict SNMPv3 USM key localization to SHA-256 and AES-128 or stronger and retire MD5 and DES")
+        if flags["key_separation_not_verified"]:
+            add_finding("PKD-R06", "high", "PKD-R06",
+                        f"{label}: distinct encryption, MAC and IV keys are not derived per direction, "
+                        f"or key material is reused across protocols (NIST-800-108-S5)",
+                        "NIST-800-108-S5",
+                        "Derive distinct encryption, MAC and IV keys per direction and stop cross-protocol key reuse")
+        if flags["open_findings_present"]:
+            add_finding("PKD-R07", "high", "PKD-R07",
+                        f"{label}: {open_n} open protocol-specific key derivation finding(s) remain unresolved "
+                        f"(NIST-800-53-SC-12)",
+                        "NIST-800-53-SC-12",
+                        "Close every open protocol-specific key derivation finding")
+        if flags["legacy_protocol_family"]:
+            add_finding("PKD-R08", "critical", "PKD-R08",
+                        f"{label}: protocol family {family} is a legacy TLS 1.0 MD5 and SHA-1 PRF (NIST-800-52-S3.1)",
+                        "NIST-800-52-S3.1",
+                        "Replace legacy TLS 1.0 MD5 and SHA-1 PRF sessions with TLS 1.2 PRF-SHA-256 or TLS 1.3 HKDF")
+        if flags["stale_protocol_kdf_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("PKD-R09", "medium", "PKD-R09",
+                        f"{label}: last quarterly NIST SP 800-135 protocol-specific key derivation governance review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-135-S1",
+                        "Complete the quarterly NIST SP 800-135 protocol-specific key derivation governance review at least every 90 days")
+        if flags["invalid_protocol_family"]:
+            add_finding("PKD-R09", "medium", "PKD-R09",
+                        f"{label}: protocol family is missing or not a recognized NIST SP 800-135 protocol key derivation family",
+                        "NIST-800-135-S1",
+                        "Set the protocol family to TLS-1.3-HKDF-SHA384, IKEv2-PRF-HMAC-SHA256, SSH-KDF-SHA512, "
+                        "SNMPv3-USM-SHA256, TLS-1.2-PRF-SHA256 or Legacy-TLS-1.0-MD5-SHA1")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and cref:
+            linked_id = links.get(cref.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_ref": cref,
+            "program_name": name,
+            "protocol_family": family,
+            "contract_value_usd": value,
+            "approved_prf_hash": prf,
+            "tls_ems_enforced": ems,
+            "ikev2_pfs_rekey_active": pfs,
+            "ssh_kdf_sha2_only": ssh,
+            "snmpv3_usm_sha2_only": snmp,
+            "key_separation_verified": sep,
+            "open_findings": open_n,
+            "last_reviewed_at": r.get("last_reviewed_at"),
+            "review_age_days": review_age,
+            "recorded_status": recorded,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if family_filter:
+        items = [x for x in items if x["protocol_family"] == family_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if ref_filter:
+        items = [x for x in items if x["contract_ref"].upper() == ref_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_ref"], x["program_name"], x["protocol_family"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800135_PROTOCOL_KDF_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800135_PROTOCOL_KDF_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_ref": ref_filter or None, "protocol_family": family_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800135_PROTOCOL_KDF_CLAUSE_REFS),
+    }
+
+
+def render_v5130_nist800135_protocol_kdf_markdown(report: dict) -> str:
+    """Render the NIST SP 800-135 protocol-specific key derivation governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-135 Protocol-Specific Key Derivation Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | Program | Protocol family | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_ref')} | {x.get('program_name')} | {x.get('protocol_family')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800135-protocol-kdf-audits")
+def api_kcontracts_nist800135_protocol_kdf_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5130_nist800135_protocol_kdf_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_ref=p.get("contract_ref") or None, protocol_family=p.get("protocol_family") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5130_nist800135_protocol_kdf_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800135-protocol-kdf-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v51.40 GovCon / Enterprise ISO/IEC 27010 Inter-Sector & Inter-Organizational Information Sharing Security Auditor ----------------
+ISO27010_INTERORG_SHARING_TABLE = "k_govcon_iso27010_interorg_sharing_audits"
+
+
+ISO27010_INTERORG_SHARING_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27010_interorg_sharing_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_ref TEXT,
+    program_name TEXT,
+    sharing_community TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    tlp_marking_enforced INTEGER DEFAULT 1,
+    sharing_agreement_signed INTEGER DEFAULT 1,
+    member_vetting_verified INTEGER DEFAULT 1,
+    encrypted_exchange_active INTEGER DEFAULT 1,
+    sanitization_review_passed INTEGER DEFAULT 1,
+    incident_coord_sla_met INTEGER DEFAULT 1,
+    open_findings INTEGER DEFAULT 0,
+    last_reviewed_at TEXT,
+    status TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_iso27010_interorg_sharing_audits_org_key
+    ON k_govcon_iso27010_interorg_sharing_audits (org_id, audit_key);
+"""
+
+
+ISO27010_INTERORG_SHARING_COMMUNITIES = (
+    "defense_isac", "financial_fs_isac", "health_h_isac",
+    "energy_e_isac", "telecom_it_isac", "critical_infra_exchange",
+)
+
+
+ISO27010_INTERORG_SHARING_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+ISO27010_INTERORG_SHARING_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+ISO27010_INTERORG_SHARING_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+ISO27010_INTERORG_SHARING_REVIEW_MAX_AGE_DAYS = 90
+
+
+ISO27010_INTERORG_SHARING_CONTROLS = (
+    ("IOS-R01", "Traffic Light Protocol TLP:RED, TLP:AMBER and TLP:GREEN Handling Rules Enforced on All Shared Artifacts",
+     "ISO-27010-7.2"),
+    ("IOS-R02", "Bilateral or Multilateral Information Sharing Agreement or NDA Signed and Current",
+     "ISO-27010-6.2"),
+    ("IOS-R03", "Participant Identity Vetting and Revocable Trust-Circle Membership Active",
+     "ISO-27010-5.3"),
+    ("IOS-R04", "End-to-End Encrypted Transport and Signed Payload Integrity Enforced",
+     "ISO-27010-7.4"),
+    ("IOS-R05", "PII and CUI Redaction and Source-Anonymization Check Passed Before External Release",
+     "ISO-27010-7.3"),
+    ("IOS-R06", "Cross-Sector Incident Notification and Escalation SLA Verified",
+     "ISO-27010-8.2"),
+    ("IOS-R07", "No Open Inter-Organizational Information Sharing Findings Remain Unresolved",
+     "ISO-27001-10.1"),
+    ("IOS-R08", "Quarterly ISO/IEC 27010 Inter-Organizational Information Sharing Review Completed Within 90 Days and Sharing Community Checks",
+     "ISO-27010-5.1"),
+)
+
+
+ISO27010_INTERORG_SHARING_CLAUSE_REFS = [
+    "ISO-27010-5.1",
+    "ISO-27010-5.3",
+    "ISO-27010-6.2",
+    "ISO-27010-7.2",
+    "ISO-27010-7.3",
+    "ISO-27010-7.4",
+    "ISO-27010-8.2",
+    "ISO-27001-10.1",
+]
+
+
+def ensure_iso27010_interorg_sharing_audits_table() -> None:
+    """Create k_govcon_iso27010_interorg_sharing_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(ISO27010_INTERORG_SHARING_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ios5140_norm(v) -> str:
+    """Normalize spellings (Defense-ISAC, At Risk, Critical-Infra-Exchange) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ios5140_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ios5140_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_ref, program_name, sharing_community, "
+        "contract_value_usd, tlp_marking_enforced, sharing_agreement_signed, member_vetting_verified, "
+        "encrypted_exchange_active, sanitization_review_passed, incident_coord_sla_met, open_findings, "
+        "last_reviewed_at, status, notes, updated_at "
+        "FROM k_govcon_iso27010_interorg_sharing_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _ios5140_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v5140_iso27010_interorg_sharing_audits(s, org_id, *, status=None, severity=None, contract_ref=None,
+                                                 sharing_community=None, search=None) -> dict:
+    """Audit GovCon and enterprise ISO/IEC 27010 inter-sector and inter-organizational information sharing security posture
+    across Defense-ISAC, Financial-FS-ISAC, Health-H-ISAC, Energy-E-ISAC, Telecom-IT-ISAC and
+    Critical-Infra-Exchange sharing communities and trust circles for ISO/IEC 27010 inter-sector and
+    inter-organizational communications (public framework IDs and clause references only):
+    IOS-R01 Traffic Light Protocol TLP:RED, TLP:AMBER and TLP:GREEN handling rules enforced on all shared artifacts (ISO-27010-7.2);
+    IOS-R02 bilateral or multilateral Information Sharing Agreement or NDA signed and current (ISO-27010-6.2);
+    IOS-R03 participant identity vetting and revocable trust-circle membership active (ISO-27010-5.3);
+    IOS-R04 end-to-end encrypted transport and signed payload integrity enforced (ISO-27010-7.4);
+    IOS-R05 PII and CUI redaction and source-anonymization check passed before external release (ISO-27010-7.3);
+    IOS-R06 cross-sector incident notification and escalation SLA verified (ISO-27010-8.2);
+    IOS-R07 no open inter-organizational information sharing findings remain unresolved (ISO-27001-10.1);
+    IOS-R08 quarterly ISO/IEC 27010 inter-organizational information sharing review completed within 90 days
+    and sharing community checks.
+
+    Non-compliant: any of IOS-R01 through IOS-R07 fails.
+    At risk: last quarterly ISO/IEC 27010 inter-organizational information sharing review missing or more than
+    90 days old (review_age_days > 90), or a sharing community outside
+    defense_isac/financial_fs_isac/health_h_isac/energy_e_isac/telecom_it_isac/critical_infra_exchange.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    The stored status column is reported as recorded_status; the scored status is computed from the controls.
+    contract_ref links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_ref, sharing_community and free-text search over audit key, contract ref,
+    program name, sharing community and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    community_filter = _ios5140_norm(sharing_community)
+    if community_filter not in ISO27010_INTERORG_SHARING_COMMUNITIES:
+        community_filter = ""
+    status_filter = _ios5140_norm(status)
+    if status_filter not in ISO27010_INTERORG_SHARING_STATUSES:
+        status_filter = ""
+    severity_filter = _ios5140_norm(severity)
+    if severity_filter not in ISO27010_INTERORG_SHARING_SEVERITIES:
+        severity_filter = ""
+    ref_filter = str(contract_ref or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _ios5140_rows(s, org_filter)
+        if rows:
+            links = _ios5140_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        cref = str(r.get("contract_ref") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        community = _ios5140_norm(r.get("sharing_community"))
+        tlp = _ios5140_flag(r.get("tlp_marking_enforced"), 1)
+        agreement = _ios5140_flag(r.get("sharing_agreement_signed"), 1)
+        vetting = _ios5140_flag(r.get("member_vetting_verified"), 1)
+        encrypted = _ios5140_flag(r.get("encrypted_exchange_active"), 1)
+        sanitized = _ios5140_flag(r.get("sanitization_review_passed"), 1)
+        sla = _ios5140_flag(r.get("incident_coord_sla_met"), 1)
+        open_n = max(0, _ci_int(r.get("open_findings"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+        recorded = _ios5140_norm(r.get("status"))
+
+        review_date = _lof_date(r.get("last_reviewed_at"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > ISO27010_INTERORG_SHARING_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "tlp_marking_not_enforced": bool(tlp == 0),
+            "sharing_agreement_not_signed": bool(agreement == 0),
+            "member_vetting_not_verified": bool(vetting == 0),
+            "encrypted_exchange_not_active": bool(encrypted == 0),
+            "sanitization_review_not_passed": bool(sanitized == 0),
+            "incident_coord_sla_not_met": bool(sla == 0),
+            "open_findings_present": bool(open_n > 0),
+            "stale_sharing_review": review_stale,
+            "invalid_sharing_community": bool(community not in ISO27010_INTERORG_SHARING_COMMUNITIES),
+        }
+        nc_keys = ("tlp_marking_not_enforced", "sharing_agreement_not_signed", "member_vetting_not_verified",
+                   "encrypted_exchange_not_active", "sanitization_review_not_passed", "incident_coord_sla_not_met",
+                   "open_findings_present")
+        ar_keys = ("stale_sharing_review", "invalid_sharing_community")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "IOS-R01": "fail" if flags["tlp_marking_not_enforced"] else "pass",
+            "IOS-R02": "fail" if flags["sharing_agreement_not_signed"] else "pass",
+            "IOS-R03": "fail" if flags["member_vetting_not_verified"] else "pass",
+            "IOS-R04": "fail" if flags["encrypted_exchange_not_active"] else "pass",
+            "IOS-R05": "fail" if flags["sanitization_review_not_passed"] else "pass",
+            "IOS-R06": "fail" if flags["incident_coord_sla_not_met"] else "pass",
+            "IOS-R07": "fail" if flags["open_findings_present"] else "pass",
+            "IOS-R08": ("at_risk" if (flags["stale_sharing_review"] or flags["invalid_sharing_community"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_ref": cref, "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["tlp_marking_not_enforced"]:
+            add_finding("IOS-R01", "critical", "IOS-R01",
+                        f"{label}: Traffic Light Protocol TLP:RED, TLP:AMBER and TLP:GREEN handling rules are not "
+                        f"enforced on all shared artifacts (open findings {open_n}) (ISO-27010-7.2)",
+                        "ISO-27010-7.2",
+                        "Enforce Traffic Light Protocol TLP:RED, TLP:AMBER and TLP:GREEN handling rules on every shared artifact")
+        if flags["sharing_agreement_not_signed"]:
+            add_finding("IOS-R02", "high", "IOS-R02",
+                        f"{label}: bilateral or multilateral Information Sharing Agreement or NDA is not signed "
+                        f"or not current (ISO-27010-6.2)",
+                        "ISO-27010-6.2",
+                        "Sign or renew the bilateral or multilateral Information Sharing Agreement or NDA")
+        if flags["member_vetting_not_verified"]:
+            add_finding("IOS-R03", "critical", "IOS-R03",
+                        f"{label}: participant identity vetting and revocable trust-circle membership are not active "
+                        f"(ISO-27010-5.3)",
+                        "ISO-27010-5.3",
+                        "Verify participant identity vetting and keep revocable trust-circle membership active")
+        if flags["encrypted_exchange_not_active"]:
+            add_finding("IOS-R04", "high", "IOS-R04",
+                        f"{label}: end-to-end encrypted transport and signed payload integrity are not enforced "
+                        f"(ISO-27010-7.4)",
+                        "ISO-27010-7.4",
+                        "Enforce end-to-end encrypted transport and signed payload integrity on every exchange")
+        if flags["sanitization_review_not_passed"]:
+            add_finding("IOS-R05", "high", "IOS-R05",
+                        f"{label}: PII and CUI redaction and source-anonymization check not passed before external release "
+                        f"(ISO-27010-7.3)",
+                        "ISO-27010-7.3",
+                        "Pass the PII and CUI redaction and source-anonymization check before any external release")
+        if flags["incident_coord_sla_not_met"]:
+            add_finding("IOS-R06", "high", "IOS-R06",
+                        f"{label}: cross-sector incident notification and escalation SLA is not verified "
+                        f"(ISO-27010-8.2)",
+                        "ISO-27010-8.2",
+                        "Verify the cross-sector incident notification and escalation SLA with every sharing partner")
+        if flags["open_findings_present"]:
+            add_finding("IOS-R07", "high", "IOS-R07",
+                        f"{label}: {open_n} open inter-organizational information sharing findings remain unresolved "
+                        f"(ISO-27001-10.1)",
+                        "ISO-27001-10.1",
+                        "Close every open inter-organizational information sharing finding")
+        if flags["stale_sharing_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("IOS-R08", "medium", "IOS-R08",
+                        f"{label}: last quarterly ISO/IEC 27010 inter-organizational information sharing review "
+                        f"{detail} (limit 90 days)",
+                        "ISO-27010-5.1",
+                        "Complete the quarterly ISO/IEC 27010 inter-organizational information sharing review at least every 90 days")
+        if flags["invalid_sharing_community"]:
+            add_finding("IOS-R08", "medium", "IOS-R08",
+                        f"{label}: sharing community is missing or not a recognized ISO/IEC 27010 sharing community",
+                        "ISO-27010-5.1",
+                        "Set the sharing community to defense_isac, financial_fs_isac, health_h_isac, "
+                        "energy_e_isac, telecom_it_isac or critical_infra_exchange")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and cref:
+            linked_id = links.get(cref.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_ref": cref,
+            "program_name": name,
+            "sharing_community": community,
+            "contract_value_usd": value,
+            "tlp_marking_enforced": tlp,
+            "sharing_agreement_signed": agreement,
+            "member_vetting_verified": vetting,
+            "encrypted_exchange_active": encrypted,
+            "sanitization_review_passed": sanitized,
+            "incident_coord_sla_met": sla,
+            "open_findings": open_n,
+            "last_reviewed_at": r.get("last_reviewed_at"),
+            "review_age_days": review_age,
+            "recorded_status": recorded,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if community_filter:
+        items = [x for x in items if x["sharing_community"] == community_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if ref_filter:
+        items = [x for x in items if x["contract_ref"].upper() == ref_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_ref"], x["program_name"], x["sharing_community"], x["notes"])).lower()]
+    items.sort(key=lambda x: (ISO27010_INTERORG_SHARING_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in ISO27010_INTERORG_SHARING_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_ref": ref_filter or None, "sharing_community": community_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(ISO27010_INTERORG_SHARING_CLAUSE_REFS),
+    }
+
+
+def render_v5140_iso27010_interorg_sharing_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27010 inter-sector and inter-organizational information sharing security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27010 Inter-Sector & Inter-Organizational Information Sharing Security Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | Program | Sharing community | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_ref')} | {x.get('program_name')} | {x.get('sharing_community')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/iso27010-interorg-sharing-audits")
+def api_kcontracts_iso27010_interorg_sharing_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v5140_iso27010_interorg_sharing_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_ref=p.get("contract_ref") or None, sharing_community=p.get("sharing_community") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v5140_iso27010_interorg_sharing_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso27010-interorg-sharing-audits.md"'},
         )
     return JSONResponse(report)

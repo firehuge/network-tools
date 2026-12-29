@@ -8944,3 +8944,313 @@ def audit_aws_s3accesspoints_vpcendpointservices_ecrregistry_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_etcd_release_lifecycle(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key etcd release lifecycle JSON."""
+    import httpx
+
+    url = "https://endoflife.date/api/etcd.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("etcd_lifecycle_response_too_large")
+    raw = resp.json()
+    if not isinstance(raw, list):
+        raise ValueError("etcd_lifecycle_unexpected_payload")
+
+    by_cycle: dict[str, dict] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        cycle = str(item.get("cycle") or "").strip()
+        if not cycle:
+            continue
+        eol_val = item.get("eol")
+        eol_str = "" if isinstance(eol_val, bool) else str(eol_val or "")
+        lts_val = item.get("lts")
+        # endoflife.date reports lts as a bool, or as the date LTS status began/ended.
+        lts = bool(lts_val) if isinstance(lts_val, (bool, str)) else False
+        by_cycle[cycle] = {
+            "cycle": cycle,
+            "eol": eol_str,
+            "eol_flag": bool(eol_val) if isinstance(eol_val, bool) else False,
+            "latest": str(item.get("latest") or ""),
+            "lts": lts,
+        }
+
+    return {
+        "schema": "mmit.server.etcd_release_lifecycle.v1",
+        "source_url": url,
+        "cycle_count": len(by_cycle),
+        "by_cycle": by_cycle,
+    }
+
+
+def audit_etcd_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_cycle: dict | None = None,
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit etcd distributed key-value server fleet against live release lifecycle data (EOL, patch drift, non-LTS)."""
+    import re as _re
+
+    cycles = by_cycle if isinstance(by_cycle, dict) else fetch_etcd_release_lifecycle()["by_cycle"]
+    today = str(as_of_date or "2026-12-28")
+    findings: list[dict] = []
+    # Only flag non-LTS when the feed has at least one LTS branch.
+    feed_has_lts = any(bool(c.get("lts")) for c in cycles.values() if isinstance(c, dict))
+
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        if _re.match(r"^v\d", ver):
+            ver = ver[1:]
+        m = _re.fullmatch(r"(\d+)\.(\d+)(?:\.(\d+))?(?:[-.]?(?:alpha|beta|rc)[A-Za-z0-9.]*)?", ver, _re.IGNORECASE)
+        cycle = f"{m.group(1)}.{m.group(2)}" if m else ""
+        info = cycles.get(cycle) if cycle else None
+        if not info:
+            findings.append({"severity": "critical", "type": "etcd_eol_or_unknown_cycle",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+            continue
+        eol_str = str(info.get("eol") or "")
+        if bool(info.get("eol_flag")) or (bool(eol_str) and eol_str < today):
+            findings.append({"severity": "critical", "type": "etcd_eol_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle, "eol_date": eol_str})
+            continue
+        if feed_has_lts and not bool(info.get("lts")):
+            findings.append({"severity": "low", "type": "etcd_non_lts_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+        latest = str(info.get("latest") or "")
+        if latest:
+            def _numeric(value: str) -> tuple[int, ...]:
+                prefix = _re.match(r"\d+(?:\.\d+)*", value)
+                nums = [int(x) for x in prefix.group(0).split(".")[:3]] if prefix else []
+                return tuple(nums + [0] * (3 - len(nums)))
+
+            v_nums = _numeric(ver)
+            l_nums = _numeric(latest)
+            if v_nums < l_nums or (v_nums == l_nums and _re.search(r"[A-Za-z]", ver) and not _re.search(r"[A-Za-z]", latest)):
+                findings.append({"severity": "high", "type": "etcd_patch_drift",
+                                 "host": host, "installed_version": ver, "latest_version": latest})
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.etcd_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_kinesispolicies_sesidentities_efsaccesspoints_posture(
+    *,
+    kinesis_client: object,
+    sesv2_client: object,
+    efs_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS public Kinesis stream policies, public SES email identity policies, and EFS access points without restricted user identities or root directories.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    Verified in the Moto sandbox only.
+    """
+    import json as _json
+
+    findings: list[dict] = []
+
+    def _pages(call, items_key: str, **base):
+        kwargs = dict(base)
+        seen: set[str] = set()
+        while True:
+            page = call(**kwargs) or {}
+            yield from page.get(items_key) or []
+            token = page.get("NextToken")
+            if not token:
+                break
+            if token in seen:
+                raise RuntimeError("aws_pagination_repeated_token")
+            seen.add(token)
+            kwargs = {**base, "NextToken": token}
+
+    def _streams():
+        kwargs: dict = {}
+        seen: set[tuple[str, str]] = set()
+        while True:
+            page = kinesis_client.list_streams(**kwargs) or {}
+            summaries = page.get("StreamSummaries") or []
+            names = page.get("StreamNames") or []
+            if summaries:
+                yield from summaries
+            else:
+                for name in names:
+                    detail = kinesis_client.describe_stream_summary(StreamName=name) or {}
+                    yield detail.get("StreamDescriptionSummary") or {"StreamName": name}
+            token = page.get("NextToken")
+            if token:
+                key = ("NextToken", str(token))
+            elif page.get("HasMoreStreams"):
+                last = names[-1] if names else (summaries[-1].get("StreamName") if summaries else "")
+                if not last:
+                    raise RuntimeError("aws_pagination_missing_token")
+                key = ("ExclusiveStartStreamName", str(last))
+            else:
+                break
+            if key in seen:
+                raise RuntimeError("aws_pagination_repeated_token")
+            seen.add(key)
+            kwargs = {key[0]: key[1]}
+
+    def _is_public(policy) -> bool:
+        if isinstance(policy, str):
+            policy = _json.loads(policy)
+        if not isinstance(policy, dict):
+            raise ValueError("aws_resource_policy_unexpected_payload")
+        statements = policy.get("Statement") or []
+        if isinstance(statements, dict):
+            statements = [statements]
+        if not isinstance(statements, list):
+            raise ValueError("aws_resource_policy_unexpected_payload")
+        for stmt in statements:
+            if not isinstance(stmt, dict) or stmt.get("Effect") != "Allow":
+                continue
+            principal = stmt.get("Principal")
+            principals = principal.get("AWS") if isinstance(principal, dict) else principal
+            if isinstance(principals, str):
+                principals = [principals]
+            wildcard = isinstance(principals, list) and "*" in principals
+            if not wildcard and "NotPrincipal" not in stmt:
+                continue
+            conditions = stmt.get("Condition") or {}
+            restricted = False
+            if isinstance(conditions, dict):
+                for operator, values in conditions.items():
+                    op = str(operator)
+                    if op not in ("StringEquals", "StringLike", "ArnEquals", "ArnLike", "IpAddress"):
+                        continue
+                    if not isinstance(values, dict):
+                        continue
+                    for cond_key, cond_val in values.items():
+                        ck = str(cond_key).lower()
+                        allowed = (
+                            (op == "IpAddress" and ck in ("aws:sourceip", "aws:vpcsourceip"))
+                            or (op != "IpAddress" and ck in (
+                                "aws:principalaccount", "aws:principalarn", "aws:principalorgid",
+                                "aws:principalorgpaths", "aws:sourceaccount", "aws:sourcearn",
+                                "aws:sourceorgid", "aws:sourceorgpaths", "aws:sourcevpc",
+                                "aws:sourcevpce", "aws:userid", "aws:principalservicename",
+                            ))
+                        )
+                        vals = cond_val if isinstance(cond_val, list) else [cond_val]
+                        if allowed and vals and all(
+                            isinstance(v, str) and v.strip()
+                            and v.strip() not in ("0.0.0.0/0", "::/0")
+                            and "*" not in v and "?" not in v
+                            for v in vals
+                        ):
+                            restricted = True
+            if not restricted:
+                return True
+        return False
+
+    streams_checked = 0
+    for stream in _streams():
+        if str(stream.get("StreamStatus") or "").upper() == "DELETING":
+            continue
+        arn = str(stream.get("StreamARN") or "")
+        if not arn:
+            raise ValueError("aws_kinesis_stream_arn_missing")
+        streams_checked += 1
+        result = kinesis_client.get_resource_policy(ResourceARN=arn) or {}
+        policy = result.get("Policy")
+        if policy and _is_public(policy):
+            findings.append({
+                "severity": "high",
+                "type": "aws_kinesis_stream_public_policy",
+                "region": region,
+                "resource_id": arn,
+            })
+
+    email_identities_checked = 0
+    for identity in _pages(sesv2_client.list_email_identities, "EmailIdentities"):
+        name = str(identity.get("IdentityName") or "")
+        email_identities_checked += 1
+        result = sesv2_client.get_email_identity_policies(EmailIdentity=name) or {}
+        policies = result.get("Policies") or {}
+        if not isinstance(policies, dict):
+            raise ValueError("aws_resource_policy_unexpected_payload")
+        public_policies = sorted(
+            str(policy_name) for policy_name, policy in policies.items()
+            if policy and _is_public(policy)
+        )
+        if public_policies:
+            findings.append({
+                "severity": "high",
+                "type": "aws_ses_email_identity_public_policy",
+                "region": region,
+                "resource_id": name,
+                "policies": public_policies,
+            })
+
+    access_points_checked = 0
+    for access_point in _pages(efs_client.describe_access_points, "AccessPoints"):
+        if str(access_point.get("LifeCycleState") or "").lower() in ("deleting", "deleted"):
+            continue
+        access_points_checked += 1
+        resource_id = str(access_point.get("AccessPointArn") or access_point.get("AccessPointId") or "")
+        posix = access_point.get("PosixUser") or {}
+        root = str((access_point.get("RootDirectory") or {}).get("Path") or "/")
+        if not posix:
+            findings.append({
+                "severity": "medium",
+                "type": "aws_efs_access_point_identity_not_enforced",
+                "region": region,
+                "resource_id": resource_id,
+                "file_system_id": str(access_point.get("FileSystemId") or ""),
+            })
+        elif (
+            posix.get("Uid") in (None, 0, "0")
+            or posix.get("Gid") in (None, 0, "0")
+            or any(g in (0, "0") for g in (posix.get("SecondaryGids") or []))
+        ):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_efs_access_point_root_identity",
+                "region": region,
+                "resource_id": resource_id,
+                "file_system_id": str(access_point.get("FileSystemId") or ""),
+            })
+        elif not root.strip("/"):
+            findings.append({
+                "severity": "low",
+                "type": "aws_efs_access_point_unrestricted_root_directory",
+                "region": region,
+                "resource_id": resource_id,
+                "file_system_id": str(access_point.get("FileSystemId") or ""),
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_kinesispolicies_sesidentities_efsaccesspoints_posture.v1",
+        "region": region,
+        "environment_tier": "sandbox",
+        "kinesis_streams_checked": streams_checked,
+        "email_identities_checked": email_identities_checked,
+        "efs_access_points_checked": access_points_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [40.2.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon protocol-specific key derivation auditor:**
+  - Added the NIST SP 800-135 protocol-specific key derivation auditor for TLS, IKEv2, SSH and SNMPv3, and registered its table in the combined landmark GovCon rollup.
+- **GovCon inter-organizational information sharing auditor:**
+  - Added the ISO/IEC 27010 inter-sector and inter-organizational information sharing security auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server etcd lifecycle and AWS public Kinesis stream policies, public SES identity policies and EFS access point isolation posture auditing:**
+  - Added live, keyless etcd release lifecycle auditing, with coordination fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS public Kinesis stream policies, public SES identity policies, and EFS access point isolation posture auditor.
+- **Firewall auditors:**
+  - Added FWV282A-FWV282D: live Cloudflare DNS-over-HTTPS A6 record checks, and AWS Route 53 Resolver DNSSEC, EventBridge Pipes logging, and EMR Serverless VPC sandbox firewall auditors.
+
 ## [40.1.0-beta.1] - 2026-12-28
 
 ### Highlights
