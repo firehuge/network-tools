@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none';">
+  <link rel="icon" href="data:,">
+  <title>AWS Account Mapper v0.3.4-beta</title>
+  <style>/*__INLINE_CSS__*/</style>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = window.localStorage.getItem("aws-account-mapper-theme"); } catch (e) {}
+      var dark = saved === "dark" || (saved !== "light" && !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches));
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    })();
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>AWS Account Mapper</h1>
+      <span class="badge beta">v0.3.4-beta · built __BUILD_DATE__</span>
+      <span class="badge ro" id="mode-badge">Offline Viewer</span>
+      <button type="button" class="btn" id="btn-icon-pack" title="Optional: load the official AWS Architecture Icons Asset Package zip that you downloaded from aws.amazon.com/architecture/icons. It is read locally and never uploaded.">Load official AWS icon pack</button>
+      <button type="button" class="btn" id="btn-icon-pack-clear" style="display:none;" title="Go back to the built-in glyphs">Use built-in icons</button>
+      <input type="file" id="icon-pack-file" accept=".zip,application/zip" style="display:none;">
+      <button type="button" class="btn" id="btn-theme" title="Switch between light and dark mode">Dark Mode</button>
+    </div>
+    <nav class="nav-tabs">
+      <button id="tab-btn-collect" data-tab="collect" style="display:none;">Collect</button>
+      <button data-tab="diagram" data-view="high-level" class="active">High Level</button>
+      <button data-tab="diagram" data-view="all-assets">All Assets</button>
+      <button data-tab="diagram" data-view="per-vpc">Per VPC</button>
+      <button data-tab="routetables">Route Tables</button>
+      <button data-tab="secgroups">Security Groups</button>
+      <button data-tab="paths">Paths</button>
+      <button data-tab="tables">Tables</button>
+      <button data-tab="load">Load</button>
+      <button data-tab="exports">Exports</button>
+    </nav>
+    <div class="topbar-actions">
+      <button class="btn" id="btn-upload-top">Load JSON / ZIP</button>
+      <button class="btn primary" id="btn-load-demo">Load MSP + GovCloud Demo</button>
+      <button class="btn" id="btn-clear-all">Clear</button>
+      <button class="btn danger" id="btn-stop-server" style="display:none;">Stop Local Server</button>
+      <input type="file" id="file-input" multiple accept=".json,.zip" style="display:none;">
+    </div>
+  </header>
+
+  <div class="summary-strip" id="summary-strip"></div>
+  <div class="summary-strip" id="filter-bar" style="gap:8px; padding:6px 14px; background:var(--surface2);">
+    <button class="btn" id="btn-nav-back" style="display:none;">← Back</button>
+    <span class="muted" id="breadcrumb" style="font-size:12px; font-weight:600;">High Level</span>
+    <select id="flt-account" style="padding:4px 8px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:12px;"><option value="">All Accounts</option></select>
+    <select id="flt-region" style="padding:4px 8px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:12px;"><option value="">All Regions</option></select>
+    <select id="flt-role" style="padding:4px 8px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:12px;"><option value="">All Roles</option><option value="hub">Hub</option><option value="spoke">Spoke</option><option value="referenced">Referenced</option></select>
+    <select id="flt-vpc" style="padding:4px 8px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:12px;"><option value="">Select VPC / TGW...</option></select>
+    <button class="btn" id="btn-account-names" title="Rename or label accounts, import or export an account ID to name CSV">Account names</button>
+    <input type="search" id="flt-search" placeholder="Search name, account number, ID..." style="padding:4px 8px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:12px; min-width:160px; margin-left:auto;">
+  </div>
+
+
+  <div id="account-names-panel" style="display:none; position:fixed; right:18px; top:90px; z-index:50; width:460px; max-width:94vw; max-height:75vh; overflow:auto; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:10px; box-shadow:0 8px 28px rgba(0,0,0,.25); padding:14px;">
+    <div style="display:flex; justify-content:space-between; align-items:center;"><strong>Account names</strong><button class="btn" id="btn-account-names-close">Close</button></div>
+    <p class="muted" style="font-size:12px;">Shown as <span class="mono">Name (account number)</span> everywhere. Names come from a friendly name you gave at collection, the Organizations account name, or the IAM alias. Type a label to override any of them, including accounts that are referenced but not loaded. Labels are saved in this browser only.</p>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+      <button class="btn" id="btn-account-names-export">Export names CSV</button>
+      <button class="btn" id="btn-account-names-import">Import names CSV</button>
+      <input type="file" id="account-names-file" accept=".csv,text/csv,text/plain" style="display:none;">
+    </div>
+    <div id="account-names-list"></div>
+  </div>
+
+  <main class="workspace">
+    <!-- Collect from AWS (Launcher mode only; hidden automatically in standalone offline HTML mode) -->
+    <section class="view-pane" id="view-collect">
+      <div class="card">
+        <h2>Collect Account Data (Read-Only)</h2>
+        <p class="muted">Pulls network configuration using strictly allowlisted <span class="mono">describe-*</span>, <span class="mono">list-*</span>, <span class="mono">get-*</span>, and <span class="mono">search-transit-gateway-routes</span> AWS CLI calls. Zero writes or changes to your AWS account. Credentials stay in memory only and are cleared immediately after collection.</p>
+        <div id="cli-status-box"></div>
+        <div id="collect-feedback"></div>
+
+        <div class="grid-2">
+          <div>
+            <h3>1. Partition &amp; Regions</h3>
+            <div class="field">
+              <div class="checkbox-grid">
+                <label><input type="radio" name="collect-partition" value="aws-us-gov" checked> AWS GovCloud (US) — default</label>
+                <label><input type="radio" name="collect-partition" value="aws"> AWS Commercial</label>
+              </div>
+            </div>
+            <div class="field">
+              <label>Regions</label>
+              <div class="checkbox-grid" id="collect-regions"></div>
+              <div class="muted" id="collect-regions-note" style="font-size:12px; margin-top:4px;">All regions are selected by default. Unchecking regions makes collection faster.</div>
+            </div>
+            <div class="field">
+              <div class="checkbox-grid">
+                <label><input type="checkbox" id="collect-all-regions"> All enabled regions</label>
+                <label><input type="checkbox" id="collect-inc-sg" checked> Security Groups</label>
+                <label title="Name, type, subnet, image and interfaces only. Needed to detect firewalls running on EC2."><input type="checkbox" id="collect-inc-inst" checked> EC2 instance summaries (needed to detect firewalls on EC2)</label>
+                <label><input type="checkbox" id="collect-inc-res" checked> Route 53 Resolver</label>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h3>2. Sign In (Temporary Credentials Recommended)</h3>
+            <div class="field">
+              <div class="checkbox-grid">
+                <label><input type="radio" name="auth-mode" value="portal" checked> Paste from AWS Access Portal (recommended)</label>
+                <label><input type="radio" name="auth-mode" value="profile"> Existing AWS CLI Profile / SSO</label>
+              </div>
+            </div>
+            <div id="auth-portal-panel" class="field">
+              <label for="collect-cred-block">Paste credentials from your AWS access portal (bash <span class="mono">export</span>, PowerShell <span class="mono">$Env:</span>, or INI block)</label>
+              <textarea id="collect-cred-block" class="cred-box" autocomplete="off" spellcheck="false" placeholder="export AWS_ACCESS_KEY_ID=&quot;...&quot;&#10;export AWS_SECRET_ACCESS_KEY=&quot;...&quot;&#10;export AWS_SESSION_TOKEN=&quot;...&quot;"></textarea>
+              <div id="cred-parse-status" style="margin-top:6px;"></div>
+              <button class="btn" id="btn-clear-creds" style="margin-top:4px;">Clear Pasted Text</button>
+              <label for="collect-account-name" style="display:block; margin-top:8px;">Account name (optional; kept as the friendly name. If the pasted block includes the account name, it is picked up automatically)</label>
+              <input type="text" id="collect-account-name" autocomplete="off" spellcheck="false" placeholder="e.g. hub-core" style="padding:4px 8px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:12px; width:320px; max-width:100%;">
+            </div>
+            <div id="auth-profile-panel" class="field" style="display:none;">
+              <label for="collect-profile">AWS CLI Profile (run <span class="mono">aws sso login --profile &lt;name&gt;</span> first if using SSO)</label>
+              <select id="collect-profile"></select>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
+          <button class="btn big" id="btn-test-conn">Test Connection</button>
+          <button class="btn primary big" id="btn-start-collect">Collect Account Data</button>
+        </div>
+
+        <div class="progress-bar-bg"><div class="progress-bar-fill" id="collect-progress-fill"></div></div>
+        <div class="log-box" id="collect-log">Ready.</div>
+      </div>
+    </section>
+
+    <!-- Interactive SVG Diagram -->
+    <section class="view-pane active" id="view-diagram">
+      <div class="diagram-col">
+        <div class="diagram-toolbar">
+          <input type="search" id="diagram-search" placeholder="Search accounts, VPCs, CIDRs...">
+          <button class="btn" id="btn-zoom-in">Zoom +</button>
+          <button class="btn" id="btn-zoom-out">Zoom −</button>
+          <button class="btn" id="btn-zoom-fit">Fit</button>
+          <button class="btn" id="btn-expand-all">Expand All</button>
+          <button class="btn" id="btn-collapse-all">Collapse All</button>
+          <button class="btn" id="btn-toggle-notes">Hide Notes</button>
+        </div>
+        <div class="canvas-wrap" id="canvas-wrap"></div>
+        <div class="legend-bar">
+          <span class="legend-item"><span class="legend-swatch" style="background:#7c3aed;"></span> TGW Attachment</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#c2185b;border-top:2px dashed #c2185b;height:0;"></span> TGW Peering</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#0d9488;"></span> GWLB / Endpoint Service</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#2563eb;"></span> VPC Peering</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#ea580c;"></span> Direct Connect</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#dc2626;"></span> Site-to-Site VPN</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#d9822b;"></span> Dashed Amber = Referenced, Not Loaded</span>
+        </div>
+      </div>
+      <aside class="inspector hidden" id="inspector">
+        <div class="inspector-hdr">
+          <span id="inspector-title">Details</span>
+          <button class="btn" id="btn-close-inspector">Close</button>
+        </div>
+        <div class="inspector-body" id="inspector-body"></div>
+      </aside>
+    </section>
+
+    <!-- Dedicated Route Tables View -->
+    <section class="view-pane" id="view-routetables">
+      <div id="routetables-container"></div>
+    </section>
+
+    <!-- Dedicated Security Groups View -->
+    <section class="view-pane" id="view-secgroups">
+      <div id="secgroups-container"></div>
+    </section>
+
+    <!-- Inventory Tables -->
+    <section class="view-pane" id="view-tables">
+      <div class="subtabs" id="table-subtabs">
+        <button data-subtab="vpcs" class="active">VPCs</button>
+        <button data-subtab="subnets">Subnets</button>
+        <button data-subtab="routes">Route Tables</button>
+        <button data-subtab="tgw">TGW &amp; Attachments</button>
+        <button data-subtab="endpoints">Endpoints &amp; GWLB</button>
+        <button data-subtab="hybrid">Peering / VPN / DX</button>
+        <button data-subtab="instances">EC2 Instances</button>
+        <button data-subtab="lbs">Load Balancers</button>
+        <button data-subtab="nvas">NVAs &amp; HA</button>
+        <button data-subtab="manifest">Collection Manifest</button>
+        <input type="search" id="table-search" placeholder="Filter table..." style="margin-left:auto; padding:6px 10px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--text);">
+      </div>
+      <div class="data-table-wrap" id="tables-container"></div>
+    </section>
+
+    <!-- Paths Analyzer -->
+    <section class="view-pane" id="view-paths">
+      <div class="card">
+        <h2>Static Route Path Tracer</h2>
+        <p class="muted">Follows longest-prefix-match routes across VPC route tables, VPC peering, GWLB endpoints, and Transit Gateway route tables.</p>
+        <div class="grid-2">
+          <div>
+            <div class="field">
+              <label for="path-src-vpc">Source VPC</label>
+              <select id="path-src-vpc"></select>
+            </div>
+            <div class="field">
+              <label for="path-src-subnet">Source Subnet (optional)</label>
+              <select id="path-src-subnet"></select>
+            </div>
+          </div>
+          <div>
+            <div class="field">
+              <label for="path-dst-cidr">Destination IP or CIDR</label>
+              <input type="text" id="path-dst-cidr" value="10.30.10.5" placeholder="e.g. 10.30.10.5 or 172.16.0.10 or 203.0.113.5">
+            </div>
+            <div class="field">
+              <label for="path-dst-vpc">Or pick a loaded destination VPC</label>
+              <select id="path-dst-vpc"></select>
+            </div>
+          </div>
+        </div>
+        <button class="btn primary big" id="btn-trace-path">Trace Path</button>
+        <div id="path-results" style="margin-top:12px;"></div>
+      </div>
+    </section>
+
+    <!-- Offline Load Files -->
+    <section class="view-pane" id="view-load">
+      <div class="card">
+        <h2>Load Account Bundles Offline</h2>
+        <p class="muted">Drop one or many collector bundles (<span class="mono">aws-bundle-*.json</span> or <span class="mono">.zip</span>), redacted bundles, or raw individual AWS CLI JSON outputs (such as <span class="mono">aws ec2 describe-vpcs</span>). Everything stays in your browser; zero network requests are made.</p>
+        <div id="load-feedback"></div>
+        <div class="dropzone" id="dropzone">
+          <strong>Drop AWS bundle JSON / ZIP files here</strong>
+          <div class="muted" style="margin-top:6px;">or click to browse files</div>
+        </div>
+        <div style="margin-top:12px; display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn primary" id="btn-load-demo-2">Load MSP + GovCloud Demo (4 Accounts)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Exports -->
+    <section class="view-pane" id="view-exports">
+      <div class="card">
+        <h2>Exports</h2>
+        <p class="muted">Export your multi-account map for draw.io / diagrams.net, Visio, Terraform, CloudFormation, presentations, spreadsheets, or sanitized sharing. Diagram exports use the view currently selected (High Level, All Assets, or Per VPC). Terraform and CloudFormation exports are starting points generated from the loaded data; the mapper never applies anything.</p>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
+          <button class="btn primary big" id="btn-exp-drawio">Export draw.io (.drawio)</button>
+          <button class="btn big" id="btn-exp-drawio-all">Export everything to draw.io (all views, one page each)</button>
+          <button class="btn big" id="btn-exp-svg">Export SVG (.svg)</button>
+          <button class="btn big" id="btn-exp-png">Export PNG (.png)</button>
+          <label class="muted" style="display:inline-flex;align-items:center;gap:6px;"><input type="checkbox" id="exp-light-bg" checked> Light background for PNG / SVG export</label>
+          <button class="btn big" id="btn-exp-visio">Export Visio (.vsdx)</button>
+          <label class="muted" style="display:inline-flex;align-items:center;gap:6px;"><input type="checkbox" id="exp-redact-iac"> Redact account IDs in Terraform / CloudFormation</label>
+          <button class="btn big" id="btn-exp-tf">Export Terraform (.zip)</button>
+          <button class="btn big" id="btn-exp-cfn">Export CloudFormation (.zip)</button>
+          <button class="btn big" id="btn-exp-csv">Export CSV Inventory (.csv)</button>
+          <button class="btn big" id="btn-exp-redacted">Export Redacted Bundle (.json)</button>
+          <button class="btn big" id="btn-exp-raw">Download Loaded Bundles (.json)</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>/*__INLINE_JS__*/</script>
+</body>
+</html>

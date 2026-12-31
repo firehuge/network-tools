@@ -1,0 +1,275 @@
+{
+  "schema": "aws-account-mapper-bundle/v1",
+  "toolVersion": "0.1.0-beta",
+  "accountId": "444444444444",
+  "accountAlias": "customer-gamma-commercial",
+  "partition": "aws",
+  "collectedAt": "2026-12-31T16:00:00Z",
+  "regions": [
+    "us-east-1"
+  ],
+  "global": {
+    "iam": {
+      "list-account-aliases": {
+        "AccountAliases": [
+          "customer-gamma-commercial"
+        ]
+      }
+    }
+  },
+  "regional": {
+    "us-east-1": {
+      "ec2": {
+        "describe-vpcs": {
+          "Vpcs": [
+            {
+              "VpcId": "vpc-0444gamma0000001",
+              "CidrBlock": "10.40.0.0/16",
+              "State": "available",
+              "OwnerId": "444444444444",
+              "IsDefault": false,
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "gamma-commercial-vpc"
+                }
+              ]
+            }
+          ]
+        },
+        "describe-subnets": {
+          "Subnets": [
+            {
+              "SubnetId": "subnet-0444pub1a",
+              "VpcId": "vpc-0444gamma0000001",
+              "CidrBlock": "10.40.1.0/24",
+              "AvailabilityZone": "us-east-1a",
+              "OwnerId": "444444444444",
+              "State": "available",
+              "MapPublicIpOnLaunch": true,
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "gamma-pub-az1"
+                }
+              ]
+            },
+            {
+              "SubnetId": "subnet-0444priv1a",
+              "VpcId": "vpc-0444gamma0000001",
+              "CidrBlock": "10.40.10.0/24",
+              "AvailabilityZone": "us-east-1a",
+              "OwnerId": "444444444444",
+              "State": "available",
+              "MapPublicIpOnLaunch": false,
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "gamma-priv-az1"
+                }
+              ]
+            }
+          ]
+        },
+        "describe-route-tables": {
+          "RouteTables": [
+            {
+              "RouteTableId": "rtb-0444pub",
+              "VpcId": "vpc-0444gamma0000001",
+              "OwnerId": "444444444444",
+              "Associations": [
+                {
+                  "RouteTableAssociationId": "rtbassoc-0444a",
+                  "RouteTableId": "rtb-0444pub",
+                  "SubnetId": "subnet-0444pub1a",
+                  "Main": false
+                }
+              ],
+              "Routes": [
+                {
+                  "DestinationCidrBlock": "10.40.0.0/16",
+                  "GatewayId": "local",
+                  "State": "active"
+                },
+                {
+                  "DestinationCidrBlock": "0.0.0.0/0",
+                  "GatewayId": "igw-0444gamma0001",
+                  "State": "active"
+                }
+              ],
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "gamma-pub-rtb"
+                }
+              ]
+            },
+            {
+              "RouteTableId": "rtb-0444priv",
+              "VpcId": "vpc-0444gamma0000001",
+              "OwnerId": "444444444444",
+              "Associations": [
+                {
+                  "RouteTableAssociationId": "rtbassoc-0444b",
+                  "RouteTableId": "rtb-0444priv",
+                  "SubnetId": "subnet-0444priv1a",
+                  "Main": true
+                }
+              ],
+              "Routes": [
+                {
+                  "DestinationCidrBlock": "10.40.0.0/16",
+                  "GatewayId": "local",
+                  "State": "active"
+                },
+                {
+                  "DestinationCidrBlock": "10.50.0.0/16",
+                  "VpcPeeringConnectionId": "pcx-0444to0555",
+                  "State": "active"
+                },
+                {
+                  "DestinationCidrBlock": "172.20.0.0/16",
+                  "GatewayId": "vgw-0444gamma0001",
+                  "State": "active"
+                }
+              ],
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "gamma-priv-rtb"
+                }
+              ]
+            }
+          ]
+        },
+        "describe-internet-gateways": {
+          "InternetGateways": [
+            {
+              "InternetGatewayId": "igw-0444gamma0001",
+              "OwnerId": "444444444444",
+              "Attachments": [
+                {
+                  "VpcId": "vpc-0444gamma0000001",
+                  "State": "available"
+                }
+              ],
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "gamma-igw"
+                }
+              ]
+            }
+          ]
+        },
+        "describe-vpc-peering-connections": {
+          "VpcPeeringConnections": [
+            {
+              "VpcPeeringConnectionId": "pcx-0444to0555",
+              "Status": {
+                "Code": "active",
+                "Message": "Active"
+              },
+              "RequesterVpcInfo": {
+                "VpcId": "vpc-0444gamma0000001",
+                "OwnerId": "444444444444",
+                "CidrBlock": "10.40.0.0/16",
+                "Region": "us-east-1"
+              },
+              "AccepterVpcInfo": {
+                "VpcId": "vpc-0555ext000000001",
+                "OwnerId": "555555555555",
+                "CidrBlock": "10.50.0.0/16",
+                "Region": "us-east-1"
+              },
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "gamma-to-partner-peer"
+                }
+              ]
+            }
+          ]
+        },
+        "describe-vpn-gateways": {
+          "VpnGateways": [
+            {
+              "VpnGatewayId": "vgw-0444gamma0001",
+              "State": "available",
+              "Type": "ipsec.1",
+              "VpcAttachments": [
+                {
+                  "VpcId": "vpc-0444gamma0000001",
+                  "State": "attached"
+                }
+              ],
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "gamma-vgw"
+                }
+              ]
+            }
+          ]
+        },
+        "describe-customer-gateways": {
+          "CustomerGateways": [
+            {
+              "CustomerGatewayId": "cgw-0444branch001",
+              "State": "available",
+              "Type": "ipsec.1",
+              "IpAddress": "198.51.100.44",
+              "BgpAsn": "65044",
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "gamma-branch-router"
+                }
+              ]
+            }
+          ]
+        },
+        "describe-vpn-connections": {
+          "VpnConnections": [
+            {
+              "VpnConnectionId": "vpn-0444branch001",
+              "State": "available",
+              "Type": "ipsec.1",
+              "CustomerGatewayId": "cgw-0444branch001",
+              "VpnGatewayId": "vgw-0444gamma0001",
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "gamma-branch-vpn"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "manifest": [
+    {
+      "scope": "global",
+      "service": "iam",
+      "operation": "list-account-aliases",
+      "status": "ok",
+      "error": ""
+    },
+    {
+      "scope": "us-east-1",
+      "service": "ec2",
+      "operation": "describe-vpcs",
+      "status": "ok",
+      "error": ""
+    },
+    {
+      "scope": "us-east-1",
+      "service": "ec2",
+      "operation": "describe-transit-gateways",
+      "status": "ok",
+      "error": ""
+    }
+  ]
+}

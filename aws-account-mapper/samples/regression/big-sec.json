@@ -1,0 +1,610 @@
+{
+ "schema": "aws-account-mapper-bundle/v1",
+ "toolVersion": "0.1.0-beta",
+ "accountId": "900000000303",
+ "accountAlias": "synthetic-shared-security",
+ "partition": "aws-us-gov",
+ "collectedAt": "2026-12-31T16:00:00Z",
+ "regions": [
+  "us-gov-west-1"
+ ],
+ "global": {
+  "iam": {
+   "list-account-aliases": {
+    "AccountAliases": [
+     "msp-network-hub-gov"
+    ]
+   }
+  }
+ },
+ "regional": {
+  "us-gov-west-1": {
+   "ec2": {
+    "describe-vpcs": {
+     "Vpcs": [
+      {
+       "VpcId": "vpc-0303000",
+       "CidrBlock": "10.130.0.0/16",
+       "State": "available",
+       "OwnerId": "900000000303",
+       "IsDefault": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "sec-tools-vpc"
+        }
+       ]
+      },
+      {
+       "VpcId": "vpc-0303001",
+       "CidrBlock": "10.131.0.0/16",
+       "State": "available",
+       "OwnerId": "900000000303",
+       "IsDefault": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "logging-vpc"
+        }
+       ]
+      },
+      {
+       "VpcId": "vpc-0303002",
+       "CidrBlock": "10.132.0.0/16",
+       "State": "available",
+       "OwnerId": "900000000303",
+       "IsDefault": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "siem-vpc"
+        }
+       ]
+      },
+      {
+       "VpcId": "vpc-0303003",
+       "CidrBlock": "10.133.0.0/16",
+       "State": "available",
+       "OwnerId": "900000000303",
+       "IsDefault": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "scanner-vpc"
+        }
+       ]
+      },
+      {
+       "VpcId": "vpc-0303004",
+       "CidrBlock": "10.134.0.0/16",
+       "State": "available",
+       "OwnerId": "900000000303",
+       "IsDefault": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "bastion-vpc"
+        }
+       ]
+      },
+      {
+       "VpcId": "vpc-0303005",
+       "CidrBlock": "10.135.0.0/16",
+       "State": "available",
+       "OwnerId": "900000000303",
+       "IsDefault": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "backup-vpc"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-subnets": {
+     "Subnets": [
+      {
+       "SubnetId": "subnet-0303000a",
+       "VpcId": "vpc-0303000",
+       "CidrBlock": "10.130.0.0/24",
+       "AvailabilityZone": "us-gov-west-1a",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "sec-tools-vpc-a"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0303000b",
+       "VpcId": "vpc-0303000",
+       "CidrBlock": "10.130.1.0/24",
+       "AvailabilityZone": "us-gov-west-1b",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "sec-tools-vpc-b"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0303001a",
+       "VpcId": "vpc-0303001",
+       "CidrBlock": "10.131.0.0/24",
+       "AvailabilityZone": "us-gov-west-1a",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "logging-vpc-a"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0303001b",
+       "VpcId": "vpc-0303001",
+       "CidrBlock": "10.131.1.0/24",
+       "AvailabilityZone": "us-gov-west-1b",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "logging-vpc-b"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0303002a",
+       "VpcId": "vpc-0303002",
+       "CidrBlock": "10.132.0.0/24",
+       "AvailabilityZone": "us-gov-west-1a",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "siem-vpc-a"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0303002b",
+       "VpcId": "vpc-0303002",
+       "CidrBlock": "10.132.1.0/24",
+       "AvailabilityZone": "us-gov-west-1b",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "siem-vpc-b"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0303003a",
+       "VpcId": "vpc-0303003",
+       "CidrBlock": "10.133.0.0/24",
+       "AvailabilityZone": "us-gov-west-1a",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "scanner-vpc-a"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0303003b",
+       "VpcId": "vpc-0303003",
+       "CidrBlock": "10.133.1.0/24",
+       "AvailabilityZone": "us-gov-west-1b",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "scanner-vpc-b"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0303004a",
+       "VpcId": "vpc-0303004",
+       "CidrBlock": "10.134.0.0/24",
+       "AvailabilityZone": "us-gov-west-1a",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "bastion-vpc-a"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0303004b",
+       "VpcId": "vpc-0303004",
+       "CidrBlock": "10.134.1.0/24",
+       "AvailabilityZone": "us-gov-west-1b",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "bastion-vpc-b"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0303005a",
+       "VpcId": "vpc-0303005",
+       "CidrBlock": "10.135.0.0/24",
+       "AvailabilityZone": "us-gov-west-1a",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "backup-vpc-a"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0303005b",
+       "VpcId": "vpc-0303005",
+       "CidrBlock": "10.135.1.0/24",
+       "AvailabilityZone": "us-gov-west-1b",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "backup-vpc-b"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-route-tables": {
+     "RouteTables": [
+      {
+       "RouteTableId": "rtb-0303000",
+       "VpcId": "vpc-0303000",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "sec-tools-vpc-rt"
+        }
+       ],
+       "Routes": [
+        {
+         "DestinationCidrBlock": "10.130.0.0/16",
+         "GatewayId": "local",
+         "State": "active"
+        }
+       ],
+       "Associations": [
+        {
+         "RouteTableAssociationId": "rtbassoc-subnet-0303000a",
+         "SubnetId": "subnet-0303000a",
+         "Main": false
+        },
+        {
+         "RouteTableAssociationId": "rtbassoc-subnet-0303000b",
+         "SubnetId": "subnet-0303000b",
+         "Main": false
+        },
+        {
+         "RouteTableAssociationId": "rtbassoc-mainrtb-0303000",
+         "Main": true
+        }
+       ]
+      },
+      {
+       "RouteTableId": "rtb-0303001",
+       "VpcId": "vpc-0303001",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "logging-vpc-rt"
+        }
+       ],
+       "Routes": [
+        {
+         "DestinationCidrBlock": "10.131.0.0/16",
+         "GatewayId": "local",
+         "State": "active"
+        }
+       ],
+       "Associations": [
+        {
+         "RouteTableAssociationId": "rtbassoc-subnet-0303001a",
+         "SubnetId": "subnet-0303001a",
+         "Main": false
+        },
+        {
+         "RouteTableAssociationId": "rtbassoc-subnet-0303001b",
+         "SubnetId": "subnet-0303001b",
+         "Main": false
+        },
+        {
+         "RouteTableAssociationId": "rtbassoc-mainrtb-0303001",
+         "Main": true
+        }
+       ]
+      },
+      {
+       "RouteTableId": "rtb-0303002",
+       "VpcId": "vpc-0303002",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "siem-vpc-rt"
+        }
+       ],
+       "Routes": [
+        {
+         "DestinationCidrBlock": "10.132.0.0/16",
+         "GatewayId": "local",
+         "State": "active"
+        }
+       ],
+       "Associations": [
+        {
+         "RouteTableAssociationId": "rtbassoc-subnet-0303002a",
+         "SubnetId": "subnet-0303002a",
+         "Main": false
+        },
+        {
+         "RouteTableAssociationId": "rtbassoc-subnet-0303002b",
+         "SubnetId": "subnet-0303002b",
+         "Main": false
+        },
+        {
+         "RouteTableAssociationId": "rtbassoc-mainrtb-0303002",
+         "Main": true
+        }
+       ]
+      },
+      {
+       "RouteTableId": "rtb-0303003",
+       "VpcId": "vpc-0303003",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "scanner-vpc-rt"
+        }
+       ],
+       "Routes": [
+        {
+         "DestinationCidrBlock": "10.133.0.0/16",
+         "GatewayId": "local",
+         "State": "active"
+        }
+       ],
+       "Associations": [
+        {
+         "RouteTableAssociationId": "rtbassoc-subnet-0303003a",
+         "SubnetId": "subnet-0303003a",
+         "Main": false
+        },
+        {
+         "RouteTableAssociationId": "rtbassoc-subnet-0303003b",
+         "SubnetId": "subnet-0303003b",
+         "Main": false
+        },
+        {
+         "RouteTableAssociationId": "rtbassoc-mainrtb-0303003",
+         "Main": true
+        }
+       ]
+      },
+      {
+       "RouteTableId": "rtb-0303004",
+       "VpcId": "vpc-0303004",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "bastion-vpc-rt"
+        }
+       ],
+       "Routes": [
+        {
+         "DestinationCidrBlock": "10.134.0.0/16",
+         "GatewayId": "local",
+         "State": "active"
+        },
+        {
+         "DestinationCidrBlock": "0.0.0.0/0",
+         "GatewayId": "igw-0303004",
+         "State": "active"
+        }
+       ],
+       "Associations": [
+        {
+         "RouteTableAssociationId": "rtbassoc-subnet-0303004a",
+         "SubnetId": "subnet-0303004a",
+         "Main": false
+        },
+        {
+         "RouteTableAssociationId": "rtbassoc-subnet-0303004b",
+         "SubnetId": "subnet-0303004b",
+         "Main": false
+        },
+        {
+         "RouteTableAssociationId": "rtbassoc-mainrtb-0303004",
+         "Main": true
+        }
+       ]
+      },
+      {
+       "RouteTableId": "rtb-0303005",
+       "VpcId": "vpc-0303005",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "backup-vpc-rt"
+        }
+       ],
+       "Routes": [
+        {
+         "DestinationCidrBlock": "10.135.0.0/16",
+         "GatewayId": "local",
+         "State": "active"
+        }
+       ],
+       "Associations": [
+        {
+         "RouteTableAssociationId": "rtbassoc-subnet-0303005a",
+         "SubnetId": "subnet-0303005a",
+         "Main": false
+        },
+        {
+         "RouteTableAssociationId": "rtbassoc-subnet-0303005b",
+         "SubnetId": "subnet-0303005b",
+         "Main": false
+        },
+        {
+         "RouteTableAssociationId": "rtbassoc-mainrtb-0303005",
+         "Main": true
+        }
+       ]
+      }
+     ]
+    },
+    "describe-internet-gateways": {
+     "InternetGateways": [
+      {
+       "InternetGatewayId": "igw-0303004",
+       "Attachments": [
+        {
+         "VpcId": "vpc-0303004",
+         "State": "available"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "bastion-vpc-igw"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-egress-only-internet-gateways": {
+     "EgressOnlyInternetGateways": []
+    },
+    "describe-nat-gateways": {
+     "NatGateways": []
+    },
+    "describe-vpc-peering-connections": {
+     "VpcPeeringConnections": []
+    },
+    "describe-vpc-endpoints": {
+     "VpcEndpoints": []
+    },
+    "describe-vpc-endpoint-service-configurations": {
+     "ServiceConfigurations": []
+    },
+    "describe-transit-gateways": {
+     "TransitGateways": []
+    },
+    "describe-transit-gateway-attachments": {
+     "TransitGatewayAttachments": []
+    },
+    "describe-transit-gateway-vpc-attachments": {
+     "TransitGatewayVpcAttachments": []
+    },
+    "describe-instances": {
+     "Instances": []
+    },
+    "describe-images": {
+     "Images": []
+    },
+    "describe-security-groups": {
+     "SecurityGroups": []
+    },
+    "describe-network-acls": {
+     "NetworkAcls": []
+    },
+    "describe-transit-gateway-route-tables": {
+     "TransitGatewayRouteTables": []
+    },
+    "search-transit-gateway-routes": {
+     "tgw-rtb-0111spokes": {},
+     "tgw-rtb-0111insp": {}
+    },
+    "describe-vpn-gateways": {
+     "VpnGateways": []
+    },
+    "describe-customer-gateways": {
+     "CustomerGateways": []
+    },
+    "describe-vpn-connections": {
+     "VpnConnections": []
+    }
+   },
+   "elbv2": {
+    "describe-load-balancers": {
+     "LoadBalancers": []
+    },
+    "describe-target-groups": {
+     "TargetGroups": []
+    },
+    "describe-target-health": {
+     "arn:aws-us-gov:elasticloadbalancing:us-gov-west-1:111111111111:targetgroup/hub-fw-pool/1111222233334444": []
+    }
+   },
+   "directconnect": {
+    "describe-connections": {
+     "connections": []
+    },
+    "describe-virtual-interfaces": {
+     "virtualInterfaces": []
+    },
+    "describe-direct-connect-gateways": {
+     "directConnectGateways": []
+    },
+    "describe-direct-connect-gateway-associations": {
+     "directConnectGatewayAssociations": []
+    }
+   },
+   "network-firewall": {
+    "list-firewalls": {
+     "Firewalls": []
+    },
+    "describe-firewall": {
+     "Firewalls": []
+    }
+   },
+   "ram": {
+    "get-resource-shares": {
+     "resourceShares": []
+    },
+    "get-resource-share-associations": {
+     "resourceShareAssociations": []
+    }
+   }
+  }
+ },
+ "manifest": [
+  {
+   "scope": "global",
+   "service": "iam",
+   "operation": "list-account-aliases",
+   "status": "ok",
+   "error": ""
+  },
+  {
+   "scope": "us-gov-west-1",
+   "service": "ec2",
+   "operation": "describe-vpcs",
+   "status": "ok",
+   "error": ""
+  },
+  {
+   "scope": "us-gov-west-1",
+   "service": "ec2",
+   "operation": "describe-transit-gateways",
+   "status": "ok",
+   "error": ""
+  }
+ ]
+}

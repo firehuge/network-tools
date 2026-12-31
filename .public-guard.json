@@ -9,7 +9,8 @@
     "firewall-conversion-tool/",
     "auto-certificate-renewal/",
     "crowdstrike-firewall-log-viewer/",
-    "mattsmasterittool/"
+    "mattsmasterittool/",
+    "aws-account-mapper/"
   ],
   "allow_192_168_paths": [
     "paat/tests/test_fallback_placement.py"

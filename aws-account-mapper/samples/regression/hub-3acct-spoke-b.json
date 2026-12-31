@@ -1,0 +1,599 @@
+{
+ "schema": "aws-account-mapper-bundle/v1",
+ "toolVersion": "0.3.2-beta",
+ "accountId": "900000000503",
+ "accountAlias": "",
+ "partition": "aws-us-gov",
+ "collectedAt": "2026-12-31T16:00:00Z",
+ "regions": [
+  "us-gov-west-1"
+ ],
+ "global": {
+  "iam": {
+   "list-account-aliases": {
+    "AccountAliases": []
+   }
+  }
+ },
+ "regional": {
+  "us-gov-west-1": {
+   "ec2": {
+    "describe-vpcs": {
+     "Vpcs": [
+      {
+       "VpcId": "vpc-0603remote00001",
+       "CidrBlock": "10.30.0.0/16",
+       "State": "available",
+       "OwnerId": "900000000503",
+       "IsDefault": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "workload"
+        }
+       ]
+      },
+      {
+       "VpcId": "vpc-0603workld00002",
+       "CidrBlock": "10.61.0.0/16",
+       "State": "available",
+       "OwnerId": "900000000503",
+       "IsDefault": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "vpn-access-vpc"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-subnets": {
+     "Subnets": [
+      {
+       "SubnetId": "subnet-0333pub1a",
+       "VpcId": "vpc-0603remote00001",
+       "CidrBlock": "10.30.1.0/24",
+       "AvailabilityZone": "us-gov-west-1a",
+       "OwnerId": "900000000503",
+       "State": "available",
+       "MapPublicIpOnLaunch": true,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "beta-public-az1"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0333priv1a",
+       "VpcId": "vpc-0603remote00001",
+       "CidrBlock": "10.30.10.0/24",
+       "AvailabilityZone": "us-gov-west-1a",
+       "OwnerId": "900000000503",
+       "State": "available",
+       "MapPublicIpOnLaunch": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "beta-private-az1"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-route-tables": {
+     "RouteTables": [
+      {
+       "RouteTableId": "rtb-0333pub",
+       "VpcId": "vpc-0603remote00001",
+       "OwnerId": "900000000503",
+       "Associations": [
+        {
+         "RouteTableAssociationId": "rtbassoc-0333a",
+         "RouteTableId": "rtb-0333pub",
+         "SubnetId": "subnet-0333pub1a",
+         "Main": false
+        }
+       ],
+       "Routes": [
+        {
+         "DestinationCidrBlock": "10.30.0.0/16",
+         "GatewayId": "local",
+         "State": "active"
+        },
+        {
+         "DestinationCidrBlock": "0.0.0.0/0",
+         "GatewayId": "igw-0333beta00001",
+         "State": "active"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "beta-public-rtb"
+        }
+       ]
+      },
+      {
+       "RouteTableId": "rtb-0333priv",
+       "VpcId": "vpc-0603remote00001",
+       "OwnerId": "900000000503",
+       "Associations": [
+        {
+         "RouteTableAssociationId": "rtbassoc-0333b",
+         "RouteTableId": "rtb-0333priv",
+         "SubnetId": "subnet-0333priv1a",
+         "Main": true
+        }
+       ],
+       "Routes": [
+        {
+         "DestinationCidrBlock": "10.30.0.0/16",
+         "GatewayId": "local",
+         "State": "active"
+        },
+        {
+         "DestinationCidrBlock": "10.20.0.0/16",
+         "VpcPeeringConnectionId": "pcx-0222to0333",
+         "State": "active"
+        },
+        {
+         "DestinationCidrBlock": "10.0.0.0/8",
+         "TransitGatewayId": "tgw-0111hub0000000001",
+         "State": "active"
+        },
+        {
+         "DestinationCidrBlock": "172.16.0.0/12",
+         "TransitGatewayId": "tgw-0111hub0000000001",
+         "State": "active"
+        },
+        {
+         "DestinationCidrBlock": "10.90.0.0/16",
+         "NetworkInterfaceId": "eni-0333pavm1a-trust",
+         "InstanceId": "i-0333pavm1a000001",
+         "State": "active"
+        },
+        {
+         "DestinationCidrBlock": "10.99.0.0/16",
+         "GatewayId": "vpce-0333dead0001",
+         "State": "blackhole"
+        },
+        {
+         "DestinationCidrBlock": "0.0.0.0/0",
+         "NatGatewayId": "nat-0333beta00001",
+         "State": "active"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "beta-private-rtb"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-internet-gateways": {
+     "InternetGateways": [
+      {
+       "InternetGatewayId": "igw-0333beta00001",
+       "OwnerId": "900000000503",
+       "Attachments": [
+        {
+         "VpcId": "vpc-0603remote00001",
+         "State": "available"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "beta-igw"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-nat-gateways": {
+     "NatGateways": [
+      {
+       "NatGatewayId": "nat-0333beta00001",
+       "VpcId": "vpc-0603remote00001",
+       "SubnetId": "subnet-0333pub1a",
+       "State": "available",
+       "ConnectivityType": "public",
+       "NatGatewayAddresses": [
+        {
+         "PublicIp": "198.51.100.30",
+         "PrivateIp": "10.30.1.10"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "beta-nat-az1"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-vpc-peering-connections": {
+     "VpcPeeringConnections": []
+    },
+    "describe-vpc-endpoints": {
+     "VpcEndpoints": []
+    },
+    "describe-instances": {
+     "Instances": [
+      {
+       "InstanceId": "i-0333pavm1a000001",
+       "ImageId": "ami-0333pavm11000001",
+       "InstanceType": "m5.xlarge",
+       "VpcId": "vpc-0603remote00001",
+       "SubnetId": "subnet-0333priv1a",
+       "SourceDestCheck": false,
+       "ProductCodes": [
+        {
+         "ProductCodeId": "6njl1pau431dv1qxipg63mvah",
+         "ProductCodeType": "marketplace"
+        }
+       ],
+       "State": "running",
+       "PrivateIpAddress": "10.30.10.20",
+       "Placement": {
+        "AvailabilityZone": "us-gov-west-1a"
+       },
+       "NetworkInterfaces": [
+        {
+         "NetworkInterfaceId": "eni-0333pavm1a-untrust",
+         "SubnetId": "subnet-0333pub1a",
+         "SourceDestCheck": false,
+         "PrivateIpAddress": "10.30.1.20"
+        },
+        {
+         "NetworkInterfaceId": "eni-0333pavm1a-trust",
+         "SubnetId": "subnet-0333priv1a",
+         "SourceDestCheck": false,
+         "PrivateIpAddress": "10.30.10.20"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "beta-pavm-ha-az1"
+        }
+       ]
+      },
+      {
+       "InstanceId": "i-0333pavm1b000002",
+       "ImageId": "ami-0333pavm11000001",
+       "InstanceType": "m5.xlarge",
+       "VpcId": "vpc-0603remote00001",
+       "SubnetId": "subnet-0333priv1a",
+       "SourceDestCheck": false,
+       "ProductCodes": [
+        {
+         "ProductCodeId": "6njl1pau431dv1qxipg63mvah",
+         "ProductCodeType": "marketplace"
+        }
+       ],
+       "State": "running",
+       "PrivateIpAddress": "10.30.10.21",
+       "Placement": {
+        "AvailabilityZone": "us-gov-west-1b"
+       },
+       "NetworkInterfaces": [
+        {
+         "NetworkInterfaceId": "eni-0333pavm1b-untrust",
+         "SubnetId": "subnet-0333pub1a",
+         "SourceDestCheck": false,
+         "PrivateIpAddress": "10.30.1.21"
+        },
+        {
+         "NetworkInterfaceId": "eni-0333pavm1b-trust",
+         "SubnetId": "subnet-0333priv1a",
+         "SourceDestCheck": false,
+         "PrivateIpAddress": "10.30.10.21"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "beta-pavm-ha-az2"
+        }
+       ]
+      },
+      {
+       "InstanceId": "i-0333web000000003",
+       "ImageId": "ami-0333al2023000001",
+       "InstanceType": "t3.medium",
+       "VpcId": "vpc-0603remote00001",
+       "SubnetId": "subnet-0333pub1a",
+       "SourceDestCheck": true,
+       "ProductCodes": [],
+       "State": "running",
+       "PrivateIpAddress": "10.30.1.50",
+       "Placement": {
+        "AvailabilityZone": "us-gov-west-1a"
+       },
+       "NetworkInterfaces": [
+        {
+         "NetworkInterfaceId": "eni-0333web0000001",
+         "SubnetId": "subnet-0333pub1a",
+         "SourceDestCheck": true,
+         "PrivateIpAddress": "10.30.1.50"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "firewall-training-web"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-images": {
+     "Images": [
+      {
+       "ImageId": "ami-0333pavm11000001",
+       "Name": "PA-VM-AWS-11.1.4-h1",
+       "Description": "Palo Alto Networks VM-Series Next-Generation Firewall",
+       "ProductCodes": [
+        {
+         "ProductCodeId": "6njl1pau431dv1qxipg63mvah",
+         "ProductCodeType": "marketplace"
+        }
+       ],
+       "ImageOwnerAlias": "aws-marketplace"
+      },
+      {
+       "ImageId": "ami-0333al2023000001",
+       "Name": "al2023-ami-2023.6.2026-x86_64",
+       "Description": "Amazon Linux 2023 AMI",
+       "ProductCodes": [],
+       "ImageOwnerAlias": "amazon"
+      }
+     ]
+    },
+    "describe-security-groups": {
+     "SecurityGroups": [
+      {
+       "GroupId": "sg-0333web00000001",
+       "GroupName": "beta-web-sg",
+       "Description": "Public HTTPS web tier",
+       "VpcId": "vpc-0603remote00001",
+       "OwnerId": "900000000503",
+       "IpPermissions": [
+        {
+         "IpProtocol": "tcp",
+         "FromPort": 443,
+         "ToPort": 443,
+         "IpRanges": [
+          {
+           "CidrIp": "0.0.0.0/0",
+           "Description": "Public HTTPS"
+          }
+         ]
+        }
+       ],
+       "IpPermissionsEgress": [
+        {
+         "IpProtocol": "-1",
+         "IpRanges": [
+          {
+           "CidrIp": "0.0.0.0/0"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "GroupId": "sg-0333app00000002",
+       "GroupName": "beta-app-sg",
+       "Description": "App tier accepting traffic from web SG",
+       "VpcId": "vpc-0603remote00001",
+       "OwnerId": "900000000503",
+       "IpPermissions": [
+        {
+         "IpProtocol": "tcp",
+         "FromPort": 8443,
+         "ToPort": 8443,
+         "UserIdGroupPairs": [
+          {
+           "GroupId": "sg-0333web00000001",
+           "UserId": "900000000503",
+           "Description": "From web tier"
+          }
+         ]
+        }
+       ],
+       "IpPermissionsEgress": [
+        {
+         "IpProtocol": "-1",
+         "IpRanges": [
+          {
+           "CidrIp": "10.30.0.0/16"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "GroupId": "sg-0333unused00003",
+       "GroupName": "beta-legacy-unused-sg",
+       "Description": "Unused legacy group with open ports",
+       "VpcId": "vpc-0603remote00001",
+       "OwnerId": "900000000503",
+       "IpPermissions": [
+        {
+         "IpProtocol": "-1",
+         "IpRanges": [
+          {
+           "CidrIp": "0.0.0.0/0",
+           "Description": "Legacy open"
+          }
+         ]
+        }
+       ],
+       "IpPermissionsEgress": [
+        {
+         "IpProtocol": "-1",
+         "IpRanges": [
+          {
+           "CidrIp": "0.0.0.0/0"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "describe-network-interfaces": {
+     "NetworkInterfaces": [
+      {
+       "NetworkInterfaceId": "eni-0333web0000001",
+       "SubnetId": "subnet-0333pub1a",
+       "VpcId": "vpc-0603remote00001",
+       "AvailabilityZone": "us-gov-west-1a",
+       "PrivateIpAddress": "10.30.1.50",
+       "Status": "in-use",
+       "Groups": [
+        {
+         "GroupId": "sg-0333web00000001",
+         "GroupName": "beta-web-sg"
+        }
+       ]
+      },
+      {
+       "NetworkInterfaceId": "eni-0333pavm1a-trust",
+       "SubnetId": "subnet-0333priv1a",
+       "VpcId": "vpc-0603remote00001",
+       "AvailabilityZone": "us-gov-west-1a",
+       "PrivateIpAddress": "10.30.10.20",
+       "Status": "in-use",
+       "Groups": [
+        {
+         "GroupId": "sg-0333app00000002",
+         "GroupName": "beta-app-sg"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-network-acls": {
+     "NetworkAcls": [
+      {
+       "NetworkAclId": "acl-0333beta000001",
+       "VpcId": "vpc-0603remote00001",
+       "IsDefault": true,
+       "Associations": [
+        {
+         "NetworkAclAssociationId": "aclassoc-0333a",
+         "NetworkAclId": "acl-0333beta000001",
+         "SubnetId": "subnet-0333pub1a"
+        },
+        {
+         "NetworkAclAssociationId": "aclassoc-0333b",
+         "NetworkAclId": "acl-0333beta000001",
+         "SubnetId": "subnet-0333priv1a"
+        }
+       ],
+       "Entries": [
+        {
+         "RuleNumber": 100,
+         "Protocol": "-1",
+         "RuleAction": "allow",
+         "Egress": false,
+         "CidrBlock": "0.0.0.0/0"
+        },
+        {
+         "RuleNumber": 100,
+         "Protocol": "-1",
+         "RuleAction": "allow",
+         "Egress": true,
+         "CidrBlock": "0.0.0.0/0"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-transit-gateway-attachments": {
+     "TransitGatewayAttachments": [
+      {
+       "TransitGatewayAttachmentId": "tgw-attach-0603a1",
+       "TransitGatewayId": "tgw-0501hub000000001",
+       "TransitGatewayOwnerId": "900000000501",
+       "ResourceOwnerId": "900000000503",
+       "ResourceType": "vpc",
+       "ResourceId": "vpc-0603remote00001",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "att-0603-1"
+        }
+       ]
+      },
+      {
+       "TransitGatewayAttachmentId": "tgw-attach-0603a2",
+       "TransitGatewayId": "tgw-0501hub000000001",
+       "TransitGatewayOwnerId": "900000000501",
+       "ResourceOwnerId": "900000000503",
+       "ResourceType": "vpc",
+       "ResourceId": "vpc-0603workld00002",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "att-0603-2"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-transit-gateways": {
+     "TransitGateways": [
+      {
+       "TransitGatewayId": "tgw-0501hub000000001",
+       "OwnerId": "900000000501",
+       "State": "available",
+       "Options": {
+        "AmazonSideAsn": 64512
+       },
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "gov-central-tgw"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ "manifest": [
+  {
+   "scope": "global",
+   "service": "iam",
+   "operation": "list-account-aliases",
+   "status": "ok",
+   "error": ""
+  },
+  {
+   "scope": "us-gov-west-1",
+   "service": "ec2",
+   "operation": "describe-vpcs",
+   "status": "ok",
+   "error": ""
+  },
+  {
+   "scope": "us-gov-west-1",
+   "service": "ec2",
+   "operation": "describe-transit-gateways",
+   "status": "ok",
+   "error": ""
+  }
+ ]
+}

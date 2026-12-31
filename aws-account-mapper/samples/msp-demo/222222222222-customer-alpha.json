@@ -1,0 +1,325 @@
+{
+  "schema": "aws-account-mapper-bundle/v1",
+  "toolVersion": "0.1.0-beta",
+  "accountId": "222222222222",
+  "accountAlias": "customer-alpha-gov",
+  "partition": "aws-us-gov",
+  "collectedAt": "2026-12-31T16:00:00Z",
+  "regions": [
+    "us-gov-west-1"
+  ],
+  "global": {
+    "iam": {
+      "list-account-aliases": {
+        "AccountAliases": [
+          "customer-alpha-gov"
+        ]
+      }
+    }
+  },
+  "regional": {
+    "us-gov-west-1": {
+      "ec2": {
+        "describe-vpcs": {
+          "Vpcs": [
+            {
+              "VpcId": "vpc-0222alpha0000001",
+              "CidrBlock": "10.20.0.0/16",
+              "State": "available",
+              "OwnerId": "222222222222",
+              "IsDefault": false,
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "alpha-prod-vpc"
+                },
+                {
+                  "Key": "Env",
+                  "Value": "Production"
+                }
+              ]
+            }
+          ]
+        },
+        "describe-subnets": {
+          "Subnets": [
+            {
+              "SubnetId": "subnet-0222pub1a",
+              "VpcId": "vpc-0222alpha0000001",
+              "CidrBlock": "10.20.1.0/24",
+              "AvailabilityZone": "us-gov-west-1a",
+              "OwnerId": "222222222222",
+              "State": "available",
+              "MapPublicIpOnLaunch": true,
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "alpha-public-az1"
+                }
+              ]
+            },
+            {
+              "SubnetId": "subnet-0222priv1a",
+              "VpcId": "vpc-0222alpha0000001",
+              "CidrBlock": "10.20.10.0/24",
+              "AvailabilityZone": "us-gov-west-1a",
+              "OwnerId": "222222222222",
+              "State": "available",
+              "MapPublicIpOnLaunch": false,
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "alpha-app-az1"
+                }
+              ]
+            },
+            {
+              "SubnetId": "subnet-0222priv1b",
+              "VpcId": "vpc-0222alpha0000001",
+              "CidrBlock": "10.20.20.0/24",
+              "AvailabilityZone": "us-gov-west-1b",
+              "OwnerId": "222222222222",
+              "State": "available",
+              "MapPublicIpOnLaunch": false,
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "alpha-db-az2"
+                }
+              ]
+            }
+          ]
+        },
+        "describe-route-tables": {
+          "RouteTables": [
+            {
+              "RouteTableId": "rtb-0222pub",
+              "VpcId": "vpc-0222alpha0000001",
+              "OwnerId": "222222222222",
+              "Associations": [
+                {
+                  "RouteTableAssociationId": "rtbassoc-0222a",
+                  "RouteTableId": "rtb-0222pub",
+                  "SubnetId": "subnet-0222pub1a",
+                  "Main": false
+                }
+              ],
+              "Routes": [
+                {
+                  "DestinationCidrBlock": "10.20.0.0/16",
+                  "GatewayId": "local",
+                  "State": "active"
+                },
+                {
+                  "DestinationCidrBlock": "0.0.0.0/0",
+                  "GatewayId": "vpce-0222gwlbe0001",
+                  "State": "active"
+                }
+              ],
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "alpha-public-inspected"
+                }
+              ]
+            },
+            {
+              "RouteTableId": "rtb-0222priv",
+              "VpcId": "vpc-0222alpha0000001",
+              "OwnerId": "222222222222",
+              "Associations": [
+                {
+                  "RouteTableAssociationId": "rtbassoc-0222b",
+                  "RouteTableId": "rtb-0222priv",
+                  "SubnetId": "subnet-0222priv1a",
+                  "Main": false
+                },
+                {
+                  "RouteTableAssociationId": "rtbassoc-0222c",
+                  "RouteTableId": "rtb-0222priv",
+                  "SubnetId": "subnet-0222priv1b",
+                  "Main": true
+                }
+              ],
+              "Routes": [
+                {
+                  "DestinationCidrBlock": "10.20.0.0/16",
+                  "GatewayId": "local",
+                  "State": "active"
+                },
+                {
+                  "DestinationCidrBlock": "10.30.0.0/16",
+                  "VpcPeeringConnectionId": "pcx-0222to0333",
+                  "State": "active"
+                },
+                {
+                  "DestinationCidrBlock": "0.0.0.0/0",
+                  "TransitGatewayId": "tgw-0111hub0000000001",
+                  "State": "active"
+                }
+              ],
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "alpha-private-rtb"
+                }
+              ]
+            }
+          ]
+        },
+        "describe-internet-gateways": {
+          "InternetGateways": [
+            {
+              "InternetGatewayId": "igw-0222alpha0001",
+              "OwnerId": "222222222222",
+              "Attachments": [
+                {
+                  "VpcId": "vpc-0222alpha0000001",
+                  "State": "available"
+                }
+              ],
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "alpha-igw"
+                }
+              ]
+            }
+          ]
+        },
+        "describe-nat-gateways": {
+          "NatGateways": []
+        },
+        "describe-vpc-peering-connections": {
+          "VpcPeeringConnections": [
+            {
+              "VpcPeeringConnectionId": "pcx-0222to0333",
+              "Status": {
+                "Code": "active",
+                "Message": "Active"
+              },
+              "RequesterVpcInfo": {
+                "VpcId": "vpc-0222alpha0000001",
+                "OwnerId": "222222222222",
+                "CidrBlock": "10.20.0.0/16",
+                "Region": "us-gov-west-1"
+              },
+              "AccepterVpcInfo": {
+                "VpcId": "vpc-0333beta00000001",
+                "OwnerId": "333333333333",
+                "CidrBlock": "10.30.0.0/16",
+                "Region": "us-gov-west-1"
+              },
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "alpha-to-beta-peer"
+                }
+              ]
+            }
+          ]
+        },
+        "describe-vpc-endpoints": {
+          "VpcEndpoints": [
+            {
+              "VpcEndpointId": "vpce-0222gwlbe0001",
+              "VpcEndpointType": "GatewayLoadBalancer",
+              "VpcId": "vpc-0222alpha0000001",
+              "ServiceName": "com.amazonaws.vpce.us-gov-west-1.vpce-svc-0111inspect0001",
+              "State": "available",
+              "SubnetIds": [
+                "subnet-0222pub1a"
+              ],
+              "OwnerId": "222222222222",
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "alpha-to-hub-gwlb-vpce"
+                }
+              ]
+            },
+            {
+              "VpcEndpointId": "vpce-0222s3gw0002",
+              "VpcEndpointType": "Gateway",
+              "VpcId": "vpc-0222alpha0000001",
+              "ServiceName": "com.amazonaws.us-gov-west-1.s3",
+              "State": "available",
+              "RouteTableIds": [
+                "rtb-0222priv"
+              ],
+              "OwnerId": "222222222222",
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "alpha-s3-endpoint"
+                }
+              ]
+            },
+            {
+              "VpcEndpointId": "vpce-0222ssm0003",
+              "VpcEndpointType": "Interface",
+              "VpcId": "vpc-0222alpha0000001",
+              "ServiceName": "com.amazonaws.us-gov-west-1.ssm",
+              "State": "available",
+              "SubnetIds": [
+                "subnet-0222priv1a"
+              ],
+              "OwnerId": "222222222222",
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "alpha-ssm-endpoint"
+                }
+              ]
+            }
+          ]
+        },
+        "describe-transit-gateways": {
+          "TransitGateways": []
+        },
+        "describe-transit-gateway-attachments": {
+          "TransitGatewayAttachments": [
+            {
+              "TransitGatewayAttachmentId": "tgw-attach-0222alpha0001",
+              "TransitGatewayId": "tgw-0111hub0000000001",
+              "TransitGatewayOwnerId": "111111111111",
+              "ResourceOwnerId": "222222222222",
+              "ResourceType": "vpc",
+              "ResourceId": "vpc-0222alpha0000001",
+              "State": "available",
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": "att-customer-alpha"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "manifest": [
+    {
+      "scope": "global",
+      "service": "iam",
+      "operation": "list-account-aliases",
+      "status": "ok",
+      "error": ""
+    },
+    {
+      "scope": "us-gov-west-1",
+      "service": "ec2",
+      "operation": "describe-vpcs",
+      "status": "ok",
+      "error": ""
+    },
+    {
+      "scope": "us-gov-west-1",
+      "service": "ec2",
+      "operation": "describe-transit-gateways",
+      "status": "ok",
+      "error": ""
+    }
+  ]
+}

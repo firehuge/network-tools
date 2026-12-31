@@ -1,0 +1,1052 @@
+{
+ "schema": "aws-account-mapper-bundle/v1",
+ "toolVersion": "0.1.0-beta",
+ "accountId": "111111111111",
+ "accountAlias": "msp-network-hub-gov",
+ "partition": "aws-us-gov",
+ "collectedAt": "2026-12-31T16:00:00Z",
+ "regions": [
+  "us-gov-west-1"
+ ],
+ "global": {
+  "iam": {
+   "list-account-aliases": {
+    "AccountAliases": [
+     "msp-network-hub-gov"
+    ]
+   }
+  }
+ },
+ "regional": {
+  "us-gov-west-1": {
+   "ec2": {
+    "describe-vpcs": {
+     "Vpcs": [
+      {
+       "VpcId": "vpc-0111insp000000001",
+       "CidrBlock": "10.0.0.0/16",
+       "State": "available",
+       "OwnerId": "111111111111",
+       "IsDefault": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "hub-inspection-vpc"
+        },
+        {
+         "Key": "Role",
+         "Value": "Inspection"
+        }
+       ]
+      },
+      {
+       "VpcId": "vpc-0111egrs000000002",
+       "CidrBlock": "10.1.0.0/16",
+       "State": "available",
+       "OwnerId": "111111111111",
+       "IsDefault": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "hub-egress-vpc"
+        },
+        {
+         "Key": "Role",
+         "Value": "SharedEgress"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-subnets": {
+     "Subnets": [
+      {
+       "SubnetId": "subnet-0111inspfw1a",
+       "VpcId": "vpc-0111insp000000001",
+       "CidrBlock": "10.0.1.0/24",
+       "AvailabilityZone": "us-gov-west-1a",
+       "OwnerId": "111111111111",
+       "State": "available",
+       "MapPublicIpOnLaunch": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "hub-fw-az1"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0111insptgw1a",
+       "VpcId": "vpc-0111insp000000001",
+       "CidrBlock": "10.0.2.0/24",
+       "AvailabilityZone": "us-gov-west-1a",
+       "OwnerId": "111111111111",
+       "State": "available",
+       "MapPublicIpOnLaunch": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "hub-tgw-attach-az1"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0111egrspub1a",
+       "VpcId": "vpc-0111egrs000000002",
+       "CidrBlock": "10.1.1.0/24",
+       "AvailabilityZone": "us-gov-west-1a",
+       "OwnerId": "111111111111",
+       "State": "available",
+       "MapPublicIpOnLaunch": true,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "hub-egress-public-az1"
+        }
+       ]
+      },
+      {
+       "SubnetId": "subnet-0111egrstgw1a",
+       "VpcId": "vpc-0111egrs000000002",
+       "CidrBlock": "10.1.2.0/24",
+       "AvailabilityZone": "us-gov-west-1a",
+       "OwnerId": "111111111111",
+       "State": "available",
+       "MapPublicIpOnLaunch": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "hub-egress-tgw-az1"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-route-tables": {
+     "RouteTables": [
+      {
+       "RouteTableId": "rtb-0111insptgw",
+       "VpcId": "vpc-0111insp000000001",
+       "OwnerId": "111111111111",
+       "Associations": [
+        {
+         "RouteTableAssociationId": "rtbassoc-0111a",
+         "RouteTableId": "rtb-0111insptgw",
+         "SubnetId": "subnet-0111insptgw1a",
+         "Main": false
+        }
+       ],
+       "Routes": [
+        {
+         "DestinationCidrBlock": "10.0.0.0/16",
+         "GatewayId": "local",
+         "State": "active"
+        },
+        {
+         "DestinationCidrBlock": "0.0.0.0/0",
+         "GatewayId": "vpce-0111gwlbe0001",
+         "State": "active"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "rtb-insp-tgw-to-gwlb"
+        }
+       ]
+      },
+      {
+       "RouteTableId": "rtb-0111inspfw",
+       "VpcId": "vpc-0111insp000000001",
+       "OwnerId": "111111111111",
+       "Associations": [
+        {
+         "RouteTableAssociationId": "rtbassoc-0111b",
+         "RouteTableId": "rtb-0111inspfw",
+         "SubnetId": "subnet-0111inspfw1a",
+         "Main": true
+        }
+       ],
+       "Routes": [
+        {
+         "DestinationCidrBlock": "10.0.0.0/16",
+         "GatewayId": "local",
+         "State": "active"
+        },
+        {
+         "DestinationCidrBlock": "0.0.0.0/0",
+         "TransitGatewayId": "tgw-0111hub0000000001",
+         "State": "active"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "rtb-insp-fw-to-tgw"
+        }
+       ]
+      },
+      {
+       "RouteTableId": "rtb-0111egrspub",
+       "VpcId": "vpc-0111egrs000000002",
+       "OwnerId": "111111111111",
+       "Associations": [
+        {
+         "RouteTableAssociationId": "rtbassoc-0111c",
+         "RouteTableId": "rtb-0111egrspub",
+         "SubnetId": "subnet-0111egrspub1a",
+         "Main": false
+        }
+       ],
+       "Routes": [
+        {
+         "DestinationCidrBlock": "10.1.0.0/16",
+         "GatewayId": "local",
+         "State": "active"
+        },
+        {
+         "DestinationCidrBlock": "0.0.0.0/0",
+         "GatewayId": "igw-0111egrs00001",
+         "State": "active"
+        },
+        {
+         "DestinationCidrBlock": "10.0.0.0/8",
+         "TransitGatewayId": "tgw-0111hub0000000001",
+         "State": "active"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "rtb-egress-public"
+        }
+       ]
+      },
+      {
+       "RouteTableId": "rtb-0111egrstgw",
+       "VpcId": "vpc-0111egrs000000002",
+       "OwnerId": "111111111111",
+       "Associations": [
+        {
+         "RouteTableAssociationId": "rtbassoc-0111d",
+         "RouteTableId": "rtb-0111egrstgw",
+         "SubnetId": "subnet-0111egrstgw1a",
+         "Main": true
+        }
+       ],
+       "Routes": [
+        {
+         "DestinationCidrBlock": "10.1.0.0/16",
+         "GatewayId": "local",
+         "State": "active"
+        },
+        {
+         "DestinationCidrBlock": "0.0.0.0/0",
+         "NatGatewayId": "nat-0111egrs00001",
+         "State": "active"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "rtb-egress-to-nat"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-internet-gateways": {
+     "InternetGateways": [
+      {
+       "InternetGatewayId": "igw-0111egrs00001",
+       "OwnerId": "111111111111",
+       "Attachments": [
+        {
+         "VpcId": "vpc-0111egrs000000002",
+         "State": "available"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "hub-egress-igw"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-egress-only-internet-gateways": {
+     "EgressOnlyInternetGateways": []
+    },
+    "describe-nat-gateways": {
+     "NatGateways": [
+      {
+       "NatGatewayId": "nat-0111egrs00001",
+       "VpcId": "vpc-0111egrs000000002",
+       "SubnetId": "subnet-0111egrspub1a",
+       "State": "available",
+       "ConnectivityType": "public",
+       "NatGatewayAddresses": [
+        {
+         "PublicIp": "192.0.2.10",
+         "PrivateIp": "10.1.1.10"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "hub-egress-nat-az1"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-vpc-peering-connections": {
+     "VpcPeeringConnections": []
+    },
+    "describe-vpc-endpoints": {
+     "VpcEndpoints": [
+      {
+       "VpcEndpointId": "vpce-0111gwlbe0001",
+       "VpcEndpointType": "GatewayLoadBalancer",
+       "VpcId": "vpc-0111insp000000001",
+       "ServiceName": "com.amazonaws.vpce.us-gov-west-1.vpce-svc-0111inspect0001",
+       "State": "available",
+       "SubnetIds": [
+        "subnet-0111insptgw1a"
+       ],
+       "OwnerId": "111111111111",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "hub-local-gwlbe-az1"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-vpc-endpoint-service-configurations": {
+     "ServiceConfigurations": [
+      {
+       "ServiceId": "vpce-svc-0111inspect0001",
+       "ServiceName": "com.amazonaws.vpce.us-gov-west-1.vpce-svc-0111inspect0001",
+       "ServiceState": "Available",
+       "ServiceType": [
+        {
+         "ServiceType": "GatewayLoadBalancer"
+        }
+       ],
+       "GatewayLoadBalancerArns": [
+        "arn:aws-us-gov:elasticloadbalancing:us-gov-west-1:111111111111:loadbalancer/gwy/hub-inspect-gwlb/1111222233334444"
+       ],
+       "AcceptanceRequired": false,
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "central-gwlb-inspection-svc"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-transit-gateways": {
+     "TransitGateways": [
+      {
+       "TransitGatewayId": "tgw-0111hub0000000001",
+       "TransitGatewayArn": "arn:aws-us-gov:ec2:us-gov-west-1:111111111111:transit-gateway/tgw-0111hub0000000001",
+       "OwnerId": "111111111111",
+       "State": "available",
+       "Description": "MSP Central GovCloud Transit Gateway",
+       "Options": {
+        "AmazonSideAsn": 64512,
+        "DefaultRouteTableAssociation": "disable"
+       },
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "msp-central-tgw"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-transit-gateway-attachments": {
+     "TransitGatewayAttachments": [
+      {
+       "TransitGatewayAttachmentId": "tgw-attach-0111insp0001",
+       "TransitGatewayId": "tgw-0111hub0000000001",
+       "TransitGatewayOwnerId": "111111111111",
+       "ResourceOwnerId": "111111111111",
+       "ResourceType": "vpc",
+       "ResourceId": "vpc-0111insp000000001",
+       "State": "available",
+       "Association": {
+        "TransitGatewayRouteTableId": "tgw-rtb-0111insp",
+        "State": "associated"
+       },
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "att-hub-inspection"
+        }
+       ]
+      },
+      {
+       "TransitGatewayAttachmentId": "tgw-attach-0111egrs0002",
+       "TransitGatewayId": "tgw-0111hub0000000001",
+       "TransitGatewayOwnerId": "111111111111",
+       "ResourceOwnerId": "111111111111",
+       "ResourceType": "vpc",
+       "ResourceId": "vpc-0111egrs000000002",
+       "State": "available",
+       "Association": {
+        "TransitGatewayRouteTableId": "tgw-rtb-0111insp",
+        "State": "associated"
+       },
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "att-hub-egress"
+        }
+       ]
+      },
+      {
+       "TransitGatewayAttachmentId": "tgw-attach-0222alpha0001",
+       "TransitGatewayId": "tgw-0111hub0000000001",
+       "TransitGatewayOwnerId": "111111111111",
+       "ResourceOwnerId": "222222222222",
+       "ResourceType": "vpc",
+       "ResourceId": "vpc-0222alpha0000001",
+       "State": "available",
+       "Association": {
+        "TransitGatewayRouteTableId": "tgw-rtb-0111spokes",
+        "State": "associated"
+       },
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "att-customer-alpha"
+        }
+       ]
+      },
+      {
+       "TransitGatewayAttachmentId": "tgw-attach-0333beta0001",
+       "TransitGatewayId": "tgw-0111hub0000000001",
+       "TransitGatewayOwnerId": "111111111111",
+       "ResourceOwnerId": "333333333333",
+       "ResourceType": "vpc",
+       "ResourceId": "vpc-0333beta00000001",
+       "State": "available",
+       "Association": {
+        "TransitGatewayRouteTableId": "tgw-rtb-0111spokes",
+        "State": "associated"
+       },
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "att-customer-beta"
+        }
+       ]
+      },
+      {
+       "TransitGatewayAttachmentId": "tgw-attach-0555unloaded",
+       "TransitGatewayId": "tgw-0111hub0000000001",
+       "TransitGatewayOwnerId": "111111111111",
+       "ResourceOwnerId": "555555555555",
+       "ResourceType": "vpc",
+       "ResourceId": "vpc-0555ext000000001",
+       "State": "available",
+       "Association": {
+        "TransitGatewayRouteTableId": "tgw-rtb-0111spokes",
+        "State": "associated"
+       },
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "att-partner-unloaded"
+        }
+       ]
+      },
+      {
+       "TransitGatewayAttachmentId": "tgw-attach-0111vpn00001",
+       "TransitGatewayId": "tgw-0111hub0000000001",
+       "TransitGatewayOwnerId": "111111111111",
+       "ResourceOwnerId": "111111111111",
+       "ResourceType": "vpn",
+       "ResourceId": "vpn-0111onprem00001",
+       "State": "available",
+       "Association": {
+        "TransitGatewayRouteTableId": "tgw-rtb-0111spokes",
+        "State": "associated"
+       },
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "att-onprem-vpn"
+        }
+       ]
+      },
+      {
+       "TransitGatewayAttachmentId": "tgw-attach-0111dxgw0001",
+       "TransitGatewayId": "tgw-0111hub0000000001",
+       "TransitGatewayOwnerId": "111111111111",
+       "ResourceOwnerId": "111111111111",
+       "ResourceType": "direct-connect-gateway",
+       "ResourceId": "dxgw-0111hub0001",
+       "State": "available",
+       "Association": {
+        "TransitGatewayRouteTableId": "tgw-rtb-0111spokes",
+        "State": "associated"
+       },
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "att-hub-dxgw"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-transit-gateway-vpc-attachments": {
+     "TransitGatewayVpcAttachments": [
+      {
+       "TransitGatewayAttachmentId": "tgw-attach-0111insp0001",
+       "TransitGatewayId": "tgw-0111hub0000000001",
+       "VpcId": "vpc-0111insp000000001",
+       "VpcOwnerId": "111111111111",
+       "State": "available",
+       "SubnetIds": [
+        "subnet-0111insptgw1a"
+       ],
+       "Options": {
+        "DnsSupport": "enable",
+        "Ipv6Support": "disable",
+        "ApplianceModeSupport": "enable"
+       }
+      },
+      {
+       "TransitGatewayAttachmentId": "tgw-attach-0111egrs0002",
+       "TransitGatewayId": "tgw-0111hub0000000001",
+       "VpcId": "vpc-0111egrs000000002",
+       "VpcOwnerId": "111111111111",
+       "State": "available",
+       "SubnetIds": [
+        "subnet-0111egrstgw1a"
+       ],
+       "Options": {
+        "DnsSupport": "enable",
+        "Ipv6Support": "disable",
+        "ApplianceModeSupport": "disable"
+       }
+      }
+     ]
+    },
+    "describe-instances": {
+     "Instances": [
+      {
+       "InstanceId": "i-0111pavm1a000001",
+       "ImageId": "ami-0111pavm11000001",
+       "InstanceType": "c5n.2xlarge",
+       "VpcId": "vpc-0111insp000000001",
+       "SubnetId": "subnet-0111inspfw1a",
+       "SourceDestCheck": false,
+       "ProductCodes": [
+        {
+         "ProductCodeId": "6njl1pau431dv1qxipg63mvah",
+         "ProductCodeType": "marketplace"
+        }
+       ],
+       "State": "running",
+       "PrivateIpAddress": "10.0.1.11",
+       "Placement": {
+        "AvailabilityZone": "us-gov-west-1a"
+       },
+       "NetworkInterfaces": [
+        {
+         "NetworkInterfaceId": "eni-0111pavm1a-data",
+         "SubnetId": "subnet-0111inspfw1a",
+         "SourceDestCheck": false,
+         "PrivateIpAddress": "10.0.1.11"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "hub-gwlb-pavm-az1"
+        }
+       ]
+      },
+      {
+       "InstanceId": "i-0111pavm1b000002",
+       "ImageId": "ami-0111pavm11000001",
+       "InstanceType": "c5n.2xlarge",
+       "VpcId": "vpc-0111insp000000001",
+       "SubnetId": "subnet-0111inspfw1a",
+       "SourceDestCheck": false,
+       "ProductCodes": [
+        {
+         "ProductCodeId": "6njl1pau431dv1qxipg63mvah",
+         "ProductCodeType": "marketplace"
+        }
+       ],
+       "State": "running",
+       "PrivateIpAddress": "10.0.1.12",
+       "Placement": {
+        "AvailabilityZone": "us-gov-west-1b"
+       },
+       "NetworkInterfaces": [
+        {
+         "NetworkInterfaceId": "eni-0111pavm1b-data",
+         "SubnetId": "subnet-0111inspfw1a",
+         "SourceDestCheck": false,
+         "PrivateIpAddress": "10.0.1.12"
+        }
+       ],
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "hub-gwlb-pavm-az2"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-images": {
+     "Images": [
+      {
+       "ImageId": "ami-0111pavm11000001",
+       "Name": "PA-VM-AWS-11.1.4-h1",
+       "Description": "Palo Alto Networks VM-Series Next-Generation Firewall",
+       "ProductCodes": [
+        {
+         "ProductCodeId": "6njl1pau431dv1qxipg63mvah",
+         "ProductCodeType": "marketplace"
+        }
+       ],
+       "ImageOwnerAlias": "aws-marketplace"
+      }
+     ]
+    },
+    "describe-security-groups": {
+     "SecurityGroups": [
+      {
+       "GroupId": "sg-0111hubfw000001",
+       "GroupName": "hub-gwlb-fw-sg",
+       "Description": "Allow GENEVE 6081 from GWLB",
+       "VpcId": "vpc-0111insp000000001",
+       "OwnerId": "111111111111",
+       "IpPermissions": [
+        {
+         "IpProtocol": "udp",
+         "FromPort": 6081,
+         "ToPort": 6081,
+         "IpRanges": [
+          {
+           "CidrIp": "10.0.0.0/16",
+           "Description": "GWLB GENEVE"
+          }
+         ]
+        }
+       ],
+       "IpPermissionsEgress": [
+        {
+         "IpProtocol": "-1",
+         "IpRanges": [
+          {
+           "CidrIp": "0.0.0.0/0"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "describe-network-acls": {
+     "NetworkAcls": [
+      {
+       "NetworkAclId": "acl-0111insp000001",
+       "VpcId": "vpc-0111insp000000001",
+       "IsDefault": true,
+       "Associations": [
+        {
+         "NetworkAclAssociationId": "aclassoc-0111a",
+         "NetworkAclId": "acl-0111insp000001",
+         "SubnetId": "subnet-0111inspfw1a"
+        }
+       ],
+       "Entries": [
+        {
+         "RuleNumber": 100,
+         "Protocol": "-1",
+         "RuleAction": "allow",
+         "Egress": false,
+         "CidrBlock": "0.0.0.0/0"
+        },
+        {
+         "RuleNumber": 100,
+         "Protocol": "-1",
+         "RuleAction": "allow",
+         "Egress": true,
+         "CidrBlock": "0.0.0.0/0"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-transit-gateway-route-tables": {
+     "TransitGatewayRouteTables": [
+      {
+       "TransitGatewayRouteTableId": "tgw-rtb-0111spokes",
+       "TransitGatewayId": "tgw-0111hub0000000001",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "tgw-rtb-spokes-to-inspection"
+        }
+       ]
+      },
+      {
+       "TransitGatewayRouteTableId": "tgw-rtb-0111insp",
+       "TransitGatewayId": "tgw-0111hub0000000001",
+       "State": "available",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "tgw-rtb-post-inspection"
+        }
+       ]
+      }
+     ]
+    },
+    "search-transit-gateway-routes": {
+     "tgw-rtb-0111spokes": {
+      "Routes": [
+       {
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "Type": "static",
+        "State": "active",
+        "TransitGatewayAttachments": [
+         {
+          "TransitGatewayAttachmentId": "tgw-attach-0111insp0001",
+          "ResourceId": "vpc-0111insp000000001",
+          "ResourceType": "vpc"
+         }
+        ]
+       }
+      ]
+     },
+     "tgw-rtb-0111insp": {
+      "Routes": [
+       {
+        "DestinationCidrBlock": "10.20.0.0/16",
+        "Type": "propagated",
+        "State": "active",
+        "TransitGatewayAttachments": [
+         {
+          "TransitGatewayAttachmentId": "tgw-attach-0222alpha0001",
+          "ResourceId": "vpc-0222alpha0000001",
+          "ResourceType": "vpc"
+         }
+        ]
+       },
+       {
+        "DestinationCidrBlock": "10.30.0.0/16",
+        "Type": "propagated",
+        "State": "active",
+        "TransitGatewayAttachments": [
+         {
+          "TransitGatewayAttachmentId": "tgw-attach-0333beta0001",
+          "ResourceId": "vpc-0333beta00000001",
+          "ResourceType": "vpc"
+         }
+        ]
+       },
+       {
+        "DestinationCidrBlock": "10.50.0.0/16",
+        "Type": "propagated",
+        "State": "active",
+        "TransitGatewayAttachments": [
+         {
+          "TransitGatewayAttachmentId": "tgw-attach-0555unloaded",
+          "ResourceId": "vpc-0555ext000000001",
+          "ResourceType": "vpc"
+         }
+        ]
+       },
+       {
+        "DestinationCidrBlock": "172.16.0.0/12",
+        "Type": "propagated",
+        "State": "active",
+        "TransitGatewayAttachments": [
+         {
+          "TransitGatewayAttachmentId": "tgw-attach-0111dxgw0001",
+          "ResourceId": "dxgw-0111hub0001",
+          "ResourceType": "direct-connect-gateway"
+         }
+        ]
+       },
+       {
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "Type": "static",
+        "State": "active",
+        "TransitGatewayAttachments": [
+         {
+          "TransitGatewayAttachmentId": "tgw-attach-0111egrs0002",
+          "ResourceId": "vpc-0111egrs000000002",
+          "ResourceType": "vpc"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "describe-vpn-gateways": {
+     "VpnGateways": []
+    },
+    "describe-customer-gateways": {
+     "CustomerGateways": [
+      {
+       "CustomerGatewayId": "cgw-0111onprem00001",
+       "State": "available",
+       "Type": "ipsec.1",
+       "IpAddress": "203.0.113.10",
+       "BgpAsn": "65010",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "hq-datacenter-fw"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-vpn-connections": {
+     "VpnConnections": [
+      {
+       "VpnConnectionId": "vpn-0111onprem00001",
+       "State": "available",
+       "Type": "ipsec.1",
+       "CustomerGatewayId": "cgw-0111onprem00001",
+       "TransitGatewayId": "tgw-0111hub0000000001",
+       "Tags": [
+        {
+         "Key": "Name",
+         "Value": "vpn-hq-to-hub-tgw"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "elbv2": {
+    "describe-load-balancers": {
+     "LoadBalancers": [
+      {
+       "LoadBalancerArn": "arn:aws-us-gov:elasticloadbalancing:us-gov-west-1:111111111111:loadbalancer/gwy/hub-inspect-gwlb/1111222233334444",
+       "LoadBalancerName": "hub-inspect-gwlb",
+       "Type": "gateway",
+       "VpcId": "vpc-0111insp000000001",
+       "State": {
+        "Code": "active"
+       },
+       "AvailabilityZones": [
+        {
+         "ZoneName": "us-gov-west-1a",
+         "SubnetId": "subnet-0111inspfw1a"
+        }
+       ]
+      }
+     ]
+    },
+    "describe-target-groups": {
+     "TargetGroups": [
+      {
+       "TargetGroupArn": "arn:aws-us-gov:elasticloadbalancing:us-gov-west-1:111111111111:targetgroup/hub-fw-pool/1111222233334444",
+       "TargetGroupName": "hub-fw-pool",
+       "Protocol": "GENEVE",
+       "Port": 6081,
+       "VpcId": "vpc-0111insp000000001",
+       "TargetType": "ip",
+       "LoadBalancerArns": [
+        "arn:aws-us-gov:elasticloadbalancing:us-gov-west-1:111111111111:loadbalancer/gwy/hub-inspect-gwlb/1111222233334444"
+       ]
+      }
+     ]
+    },
+    "describe-target-health": {
+     "arn:aws-us-gov:elasticloadbalancing:us-gov-west-1:111111111111:targetgroup/hub-fw-pool/1111222233334444": {
+      "TargetHealthDescriptions": [
+       {
+        "Target": {
+         "Id": "10.0.1.11",
+         "Port": 6081
+        },
+        "TargetHealth": {
+         "State": "healthy"
+        }
+       },
+       {
+        "Target": {
+         "Id": "10.0.1.12",
+         "Port": 6081
+        },
+        "TargetHealth": {
+         "State": "healthy"
+        }
+       }
+      ]
+     }
+    }
+   },
+   "directconnect": {
+    "describe-connections": {
+     "connections": [
+      {
+       "connectionId": "dxcon-0111hub001",
+       "connectionName": "hq-govcloud-dx-10g",
+       "connectionState": "available",
+       "region": "us-gov-west-1",
+       "location": "EqSE2",
+       "bandwidth": "10Gbps",
+       "ownerAccount": "111111111111"
+      }
+     ]
+    },
+    "describe-virtual-interfaces": {
+     "virtualInterfaces": [
+      {
+       "virtualInterfaceId": "dxvif-0111transit01",
+       "virtualInterfaceName": "hq-transit-vif",
+       "virtualInterfaceType": "transit",
+       "virtualInterfaceState": "available",
+       "connectionId": "dxcon-0111hub001",
+       "directConnectGatewayId": "dxgw-0111hub0001",
+       "asn": 65010,
+       "amazonSideAsn": 64512,
+       "ownerAccount": "111111111111"
+      }
+     ]
+    },
+    "describe-direct-connect-gateways": {
+     "directConnectGateways": [
+      {
+       "directConnectGatewayId": "dxgw-0111hub0001",
+       "directConnectGatewayName": "msp-hub-dxgw",
+       "amazonSideAsn": 64512,
+       "ownerAccount": "111111111111",
+       "directConnectGatewayState": "available"
+      }
+     ]
+    },
+    "describe-direct-connect-gateway-associations": {
+     "directConnectGatewayAssociations": [
+      {
+       "directConnectGatewayId": "dxgw-0111hub0001",
+       "directConnectGatewayOwnerAccount": "111111111111",
+       "associationState": "associated",
+       "associatedGateway": {
+        "id": "tgw-0111hub0000000001",
+        "type": "transitGateway",
+        "ownerAccount": "111111111111",
+        "region": "us-gov-west-1"
+       }
+      }
+     ]
+    }
+   },
+   "network-firewall": {
+    "list-firewalls": {
+     "Firewalls": [
+      {
+       "FirewallName": "hub-nfw-inspection",
+       "FirewallArn": "arn:aws-us-gov:network-firewall:us-gov-west-1:111111111111:firewall/hub-nfw-inspection"
+      }
+     ]
+    },
+    "describe-firewall": {
+     "Firewalls": [
+      {
+       "Firewall": {
+        "FirewallName": "hub-nfw-inspection",
+        "FirewallArn": "arn:aws-us-gov:network-firewall:us-gov-west-1:111111111111:firewall/hub-nfw-inspection",
+        "VpcId": "vpc-0111insp000000001",
+        "SubnetMappings": [
+         {
+          "SubnetId": "subnet-0111inspfw1a"
+         }
+        ]
+       },
+       "FirewallStatus": {
+        "Status": "READY"
+       }
+      }
+     ]
+    }
+   },
+   "ram": {
+    "get-resource-shares": {
+     "resourceShares": [
+      {
+       "resourceShareArn": "arn:aws-us-gov:ram:us-gov-west-1:111111111111:resource-share/share-tgw-0001",
+       "name": "msp-central-tgw-share",
+       "owningAccountId": "111111111111",
+       "status": "ACTIVE"
+      }
+     ]
+    },
+    "get-resource-share-associations": {
+     "resourceShareAssociations": [
+      {
+       "resourceShareArn": "arn:aws-us-gov:ram:us-gov-west-1:111111111111:resource-share/share-tgw-0001",
+       "associatedEntity": "222222222222",
+       "associationType": "PRINCIPAL",
+       "status": "ASSOCIATED"
+      },
+      {
+       "resourceShareArn": "arn:aws-us-gov:ram:us-gov-west-1:111111111111:resource-share/share-tgw-0001",
+       "associatedEntity": "333333333333",
+       "associationType": "PRINCIPAL",
+       "status": "ASSOCIATED"
+      },
+      {
+       "resourceShareArn": "arn:aws-us-gov:ram:us-gov-west-1:111111111111:resource-share/share-tgw-0001",
+       "associatedEntity": "555555555555",
+       "associationType": "PRINCIPAL",
+       "status": "ASSOCIATED"
+      },
+      {
+       "resourceShareArn": "arn:aws-us-gov:ram:us-gov-west-1:111111111111:resource-share/share-tgw-0001",
+       "associatedEntity": "arn:aws-us-gov:ec2:us-gov-west-1:111111111111:transit-gateway/tgw-0111hub0000000001",
+       "associationType": "RESOURCE",
+       "status": "ASSOCIATED"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "manifest": [
+  {
+   "scope": "global",
+   "service": "iam",
+   "operation": "list-account-aliases",
+   "status": "ok",
+   "error": ""
+  },
+  {
+   "scope": "us-gov-west-1",
+   "service": "ec2",
+   "operation": "describe-vpcs",
+   "status": "ok",
+   "error": ""
+  },
+  {
+   "scope": "us-gov-west-1",
+   "service": "ec2",
+   "operation": "describe-transit-gateways",
+   "status": "ok",
+   "error": ""
+  }
+ ]
+}
